@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stages native mod bundles (.hnmod, combined .hmod, or directories), orders [dependencies],
+"""Stages native mod bundles (.hmod, combined .hmod, or directories), orders [dependencies],
 wires [api] trait mods into horizon-android, and writes build.json."""
 import hashlib
 import json

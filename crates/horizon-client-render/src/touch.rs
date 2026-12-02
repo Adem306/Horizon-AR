@@ -206,7 +206,7 @@ pub struct TouchControls {
     custom_last_pos: BTreeMap<u64, [f32; 2]>,
     custom_swipe_btn: BTreeMap<u64, usize>,
     builtin_swipe_ctrl: BTreeMap<u64, Control>,
-    latched_custom: BTreeSet<String>,
+    latched_custom_buttons: BTreeSet<usize>,
     latched_controls: u16,
     custom_events: Vec<(String, bool)>,
     pending: PadState,
@@ -255,7 +255,7 @@ impl Default for TouchControls {
             custom_last_pos: BTreeMap::new(),
             custom_swipe_btn: BTreeMap::new(),
             builtin_swipe_ctrl: BTreeMap::new(),
-            latched_custom: BTreeSet::new(),
+            latched_custom_buttons: BTreeSet::new(),
             latched_controls: 0,
             custom_events: Vec::new(),
             pending: PadState::default(),
@@ -311,7 +311,7 @@ impl TouchControls {
         if self.hud_opacity_scale <= 0.001
             && (!self.fingers.is_empty()
                 || !self.custom_fingers.is_empty()
-                || !self.latched_custom.is_empty())
+                || !self.latched_custom_buttons.is_empty())
         {
             self.clear();
         }
@@ -631,12 +631,13 @@ impl TouchControls {
             let color = rgba(255, 255, 255, (opacity * 255.0).round() as u8);
             let held = (self.inventory_mode
                 && Self::inventory_token(control)
-                    .is_some_and(|token| self.held_custom_tokens().any(|held| held == token)))
+                    .is_some_and(|token| self.held_custom_tokens().iter().any(|held| held == token)))
                 || (control == Control::Sneak
                     && if self.inventory_mode || self.in_inventory {
                         self.inventory_shift
                             || self
                                 .held_custom_tokens()
+                                .iter()
                                 .any(|held| held == "key.keyboard.left.shift")
                     } else {
                         self.sneaking
@@ -1311,7 +1312,7 @@ impl TouchControls {
         }
         if !self.inventory_mode && !self.in_menu {
             for token in self.held_custom_tokens() {
-                match token {
+                match token.as_str() {
                     "key.keyboard.space" | "action:key.jump" => {
                         state.set(Button::South, true);
                     }

@@ -244,7 +244,7 @@ fn bundles_body_for(profile_dir: &std::path::Path) -> Result<(Vec<u8>, Vec<PathB
             paths.extend(rd.flatten().map(|e| e.path()));
         }
     }
-    paths.retain(|p| p.extension().is_some_and(|e| e == "hnmod" || e == "hmod"));
+    paths.retain(|p| p.extension().is_some_and(|e| e == "hmod"));
     paths.sort();
     let mut seen_ids = std::collections::BTreeSet::new();
     let mut kept_paths = Vec::new();
@@ -265,7 +265,7 @@ fn bundles_body_for(profile_dir: &std::path::Path) -> Result<(Vec<u8>, Vec<PathB
         kept_ids.push(id);
     }
     if body.is_empty() {
-        return Err("There is no enabled native mod (.hnmod / .hmod) in horizon-native-mods/ to compile.".into());
+        return Err("There is no enabled native mod (.hmod) in horizon-native-mods/ to compile.".into());
     }
     Ok((body, kept_paths, kept_ids))
 }
@@ -274,7 +274,7 @@ fn bundles_body() -> Result<Vec<u8>, String> {
     bundles_body_for(&Game::game_dir()).map(|(b, _, _)| b)
 }
 
-/// Compiles the active profile's enabled native mods (`.hnmod` and combined `.hmod`) into
+/// Compiles the active profile's enabled native mods (`.hmod`) into
 /// `files/native/<build>/libhorizon_android.so` and selects it in `files/native/current`.
 /// Uses a local checkout (`HORIZON_SOURCE_DIR`) when available, else the Horizon Mod Build Server.
 pub fn compile_profile_blocking(
@@ -627,7 +627,7 @@ fn compile(version: &str, shared: &Mutex<Shared>) -> Result<String, String> {
 }
 
 impl Game<'_> {
-    /// Disabled: `.hnmod` and `.jar` mods auto-compile in real time inside the Horizon Launcher
+    /// Disabled: `.hmod` and `.jar` mods auto-compile in real time inside the Horizon Launcher
     /// and execute live in-process via `android_bundled.rs`.
     #[allow(dead_code)]
     pub(super) fn offer_compile(&mut self) {}
@@ -803,7 +803,7 @@ impl Game<'_> {
                     "Native mods".to_owned(),
                     format!(
                         "{playing}{found} Native mods run with the game's full access. To add \
-                         one, open its .hnmod with Horizon and press Compile on its row."
+                         one, open its .hmod with Horizon and press Compile on its row."
                     ),
                 )
             }

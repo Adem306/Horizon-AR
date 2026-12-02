@@ -1573,10 +1573,51 @@ impl Launcher {
                 } else {
                     16.0
                 };
-                let total_avail_h = (h - card_y - bottom_reserve).clamp(210.0, 360.0);
-                let hero_h = (total_avail_h * 0.44).clamp(96.0, 126.0);
-                let bento_y = card_y + hero_h + 10.0;
-                let bento_h = (total_avail_h - hero_h - 10.0).max(108.0);
+                let total_avail_h = (h - card_y - bottom_reserve).clamp(220.0, 380.0);
+                let notice_h = if compact { 44.0 } else { 42.0 };
+                let hero_h = ((total_avail_h - notice_h - 8.0) * 0.44).clamp(90.0, 118.0);
+                let notice_y = card_y + hero_h + 8.0;
+                let bento_y = notice_y + notice_h + 8.0;
+                let bento_h = (total_avail_h - hero_h - notice_h - 16.0).max(96.0);
+
+                // Mandatory Archive & Migration Notice: Horizon Android -> Diamond Launcher + Discord CTA
+                ui.rounded(content_x, notice_y, content_w, notice_h, 12.0, my3_accent_soft());
+                ui.stroke_rounded(content_x, notice_y, content_w, notice_h, 12.0, 1.5, my3_accent());
+                let disc_w = if compact { 104.0 } else { 120.0 };
+                let disc_r = [
+                    content_x + content_w - disc_w - 8.0,
+                    notice_y + 7.0,
+                    disc_w,
+                    notice_h - 14.0,
+                ];
+                let text_w = (content_w - disc_w - 26.0).max(80.0);
+                ui.text_clipped(
+                    Face::SemiBold,
+                    if compact { 10.5 } else { 11.5 },
+                    content_x + 12.0,
+                    notice_y + 6.0,
+                    text_w,
+                    my3_accent(),
+                    "ARCHIVING SOON: MOVING TO DIAMOND LAUNCHER",
+                );
+                ui.text_clipped(
+                    Face::Regular,
+                    if compact { 9.2 } else { 10.0 },
+                    content_x + 12.0,
+                    notice_y + 22.0,
+                    text_w,
+                    my3_text(),
+                    "Horizon Android will soon be archived and replaced by Diamond Launcher.",
+                );
+                ui.rounded(disc_r[0], disc_r[1], disc_r[2], disc_r[3], 9.0, my3_accent());
+                ui.centered_fit(
+                    Face::SemiBold,
+                    10.5,
+                    disc_r,
+                    my3_on_accent(),
+                    "Join Discord",
+                );
+                self.targets.push((disc_r, Action::Discord));
 
                 // 1. Jetpack Compose Material You Hero Banner Card (`ElevatedCard`) with integrated Split Button CTA
                 ui.m3_tonal_card(content_x, card_y, content_w, hero_h, 18.0, true);
@@ -1796,7 +1837,7 @@ impl Launcher {
                 } else if installed {
                     vec![
                         "• Uncapped Max FPS (260 FPS) with Vulkan non-blocking swapchain & 120Hz+ display".into(),
-                        "• Native horizon-port-pack compiler (.jar -> .hmod + .hnmod) & Modrinth auto-port".into(),
+                        "• Native horizon-port-pack compiler (.jar -> .hmod) & Modrinth auto-port".into(),
                         "• Google Sans typography, Jetpack Compose Material You UI & GoyControl snap-grid".into(),
                     ]
                 } else {
@@ -1880,7 +1921,7 @@ impl Launcher {
                     let stat1 = ui.fit_text(
                         Face::Medium,
                         11.2,
-                        &format!("• Active Profile Mods: {active_mods} enabled (.hnmod / .hmod)"),
+                        &format!("• Active Profile Mods: {active_mods} enabled (.hmod)"),
                         right_w - 28.0,
                     );
                     let stat2 = ui.fit_text(
@@ -2782,7 +2823,7 @@ impl Launcher {
             CompilerMode::JarMod => "Modrinth mod slug/URL (e.g. appleskin) or .jar path...",
             CompilerMode::Modpack => "Modrinth modpack slug/URL or local .mrpack path...",
             CompilerMode::DataPackUpgrade => "Enter 1.21 / 26.2 data pack path to upgrade to 26.3...",
-            CompilerMode::NativeSoBuild => "Tap 'Build Native .so' to bundle all active .hnmod/.hmod mods...",
+            CompilerMode::NativeSoBuild => "Tap 'Build Native .so' to bundle all active .hmod mods...",
         };
         let query_r = ui.text_field(
             content_x,
@@ -3242,7 +3283,7 @@ impl Launcher {
                     .or_else(|| item.file.strip_prefix("builtin:"))
                     .unwrap_or(&item.file);
                 let raw_stem = raw_stem
-                    .strip_suffix(".hnmod")
+                    .strip_suffix(".hmod")
                     .or_else(|| raw_stem.strip_suffix(".hmod"))
                     .or_else(|| raw_stem.strip_suffix(".jar"))
                     .or_else(|| raw_stem.strip_suffix(".hshader"))
@@ -3684,7 +3725,6 @@ impl Launcher {
             let entry_icon = if entry.is_dir {
                 Icon::Folder
             } else if entry.name.ends_with(".hmod")
-                || entry.name.ends_with(".hnmod")
                 || entry.name.ends_with(".jar")
                 || entry.name.ends_with(".mod.json")
             {
@@ -8710,7 +8750,7 @@ fn decode_custom_gif(
     use image::{AnimationDecoder, imageops};
     const COLS: u32 = 80;
     const ROWS: u32 = 45;
-    const MAX_FRAMES: usize = 150;
+    const MAX_FRAMES: usize = 48;
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > 40 * 1024 * 1024 {
         return Err("GIF is larger than 40 MB".into());

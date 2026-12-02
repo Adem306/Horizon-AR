@@ -72,44 +72,22 @@ impl CustomButton {
         }
     }
     pub fn set_event_slot(&mut self, slot: usize, token: String) {
+        let normalized = if token.is_empty() || token == "key.keyboard.unknown" {
+            String::new()
+        } else {
+            token
+        };
         match slot {
             0 => {
-                self.key = if token.is_empty() {
+                self.key = if normalized.is_empty() {
                     "key.keyboard.unknown".into()
                 } else {
-                    token
+                    normalized
                 };
             }
-            1 => {
-                if (self.key.is_empty() || self.key == "key.keyboard.unknown")
-                    && !token.is_empty()
-                    && token != "key.keyboard.unknown"
-                {
-                    self.key = token;
-                } else {
-                    self.second_key = token;
-                }
-            }
-            2 => {
-                if (self.key.is_empty() || self.key == "key.keyboard.unknown")
-                    && !token.is_empty()
-                    && token != "key.keyboard.unknown"
-                {
-                    self.key = token;
-                } else {
-                    self.third_key = token;
-                }
-            }
-            _ => {
-                if (self.key.is_empty() || self.key == "key.keyboard.unknown")
-                    && !token.is_empty()
-                    && token != "key.keyboard.unknown"
-                {
-                    self.key = token;
-                } else {
-                    self.fourth_key = token;
-                }
-            }
+            1 => self.second_key = normalized,
+            2 => self.third_key = normalized,
+            _ => self.fourth_key = normalized,
         }
     }
     pub fn token_dispatch_priority(token: &str) -> u8 {
@@ -156,15 +134,22 @@ impl CustomButton {
         }
     }
     pub fn active_tokens(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        for t in [&self.key, &self.second_key, &self.third_key, &self.fourth_key] {
+        let mut out: Vec<String> = Vec::new();
+        for t in [
+            &self.key,
+            &self.second_key,
+            &self.third_key,
+            &self.fourth_key,
+        ] {
             if !t.is_empty()
                 && t != "key.keyboard.unknown"
                 && Self::valid_token(t)
+                && !out.iter().any(|existing| existing == t)
             {
                 out.push(t.clone());
             }
         }
+        out.sort_by_key(|t| Self::token_dispatch_priority(t));
         out
     }
     pub fn label(&self) -> String {
@@ -363,6 +348,17 @@ impl TouchControls {
                 && layout::contains(self.custom_placement(i).rect(self.aspect()), point)
         })
     }
+    fn is_token_held_anywhere(&self, tok: &str) -> bool {
+        self.custom_fingers
+            .values()
+            .any(|other| other.iter().any(|t| t == tok))
+            || self.latched_custom_buttons.iter().any(|&idx| {
+                self.settings
+                    .custom_buttons
+                    .get(idx)
+                    .is_some_and(|b| b.active_tokens().iter().any(|t| t == tok))
+            })
+    }
     fn release_custom_finger_key(&mut self, id: u64) {
         self.passthrough_fingers.remove(&id);
         self.custom_swipe_btn.remove(&id);
@@ -370,12 +366,7 @@ impl TouchControls {
             return;
         };
         for tok in tokens.into_iter().rev() {
-            let still_held = self
-                .custom_fingers
-                .values()
-                .any(|other| other.contains(&tok))
-                || self.latched_custom.contains(&tok);
-            if !still_held {
+            if !self.is_token_held_anywhere(&tok) {
                 self.custom_events.push((tok, false));
             }
         }
@@ -399,19 +390,21 @@ impl TouchControls {
         self.custom_swipe_btn.insert(id, index);
 
         if placement.toggleable && key != "mouse.virtual.toggle" {
-            let all_latched = active.iter().all(|t| self.latched_custom.contains(t));
-            let now_on = !all_latched;
-            for tok in active {
-                if now_on {
-                    if self.latched_custom.insert(tok.clone()) {
-                        self.custom_events.push((tok, true));
-                    }
-                } else if self.latched_custom.remove(&tok) {
-                    let held_by_finger = self
-                        .custom_fingers
-                        .values()
-                        .any(|other| other.contains(&tok));
-                    if !held_by_finger {
+            // Track toggle latch strictly by button index so toggling Button A never
+            // toggles or lights up Button B even if both bind the same key/action.
+            let was_latched = self.latched_custom_buttons.contains(&index);
+            if !was_latched {
+                let to_emit: Vec<(String, bool)> = active
+                    .iter()
+                    .filter(|tok| !self.is_token_held_anywhere(tok))
+                    .map(|tok| (tok.clone(), true))
+                    .collect();
+                self.latched_custom_buttons.insert(index);
+                self.custom_events.extend(to_emit);
+            } else {
+                self.latched_custom_buttons.remove(&index);
+                for tok in active.into_iter().rev() {
+                    if !self.is_token_held_anywhere(&tok) {
                         self.custom_events.push((tok, false));
                     }
                 }
@@ -426,10 +419,14 @@ impl TouchControls {
             return false;
         }
 
-        let mut to_emit = Vec::with_capacity(active.len());
-        for tok in &active {
-            to_emit.push((tok.clone(), true));
-        }
+        // Ref-counted hold activation: emit press only when a token transitions 0 -> 1
+        // so pressing Button B while Button A already holds the same key never fires a
+        // duplicate press event or breaks Button A's ownership.
+        let to_emit: Vec<(String, bool)> = active
+            .iter()
+            .filter(|tok| !self.is_token_held_anywhere(tok))
+            .map(|tok| (tok.clone(), true))
+            .collect();
         self.custom_fingers.insert(id, active);
         self.custom_events.extend(to_emit);
 
@@ -550,22 +547,29 @@ impl TouchControls {
         }
         false
     }
-    pub fn held_custom_tokens(&self) -> impl Iterator<Item = &str> {
-        self.custom_fingers
-            .values()
-            .flat_map(|v| v.iter())
-            .chain(self.latched_custom.iter())
-            .map(String::as_str)
+    pub fn held_custom_tokens(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for tok in self.custom_fingers.values().flat_map(|v| v.iter()) {
+            if !out.contains(tok) {
+                out.push(tok.clone());
+            }
+        }
+        for &idx in &self.latched_custom_buttons {
+            if let Some(btn) = self.settings.custom_buttons.get(idx) {
+                for tok in btn.active_tokens() {
+                    if !out.contains(&tok) {
+                        out.push(tok);
+                    }
+                }
+            }
+        }
+        out
     }
     pub fn custom_button_held(&self, index: usize) -> bool {
         self.custom_swipe_btn.values().any(|&idx| idx == index)
     }
     pub fn custom_button_toggled(&self, index: usize) -> bool {
-        let Some(btn) = self.settings.custom_buttons.get(index) else {
-            return false;
-        };
-        let active = btn.active_tokens();
-        !active.is_empty() && active.iter().all(|tok| self.latched_custom.contains(tok))
+        self.latched_custom_buttons.contains(&index)
     }
     pub fn has_pending_key_events(&self) -> bool {
         !self.custom_events.is_empty()
@@ -581,7 +585,11 @@ impl TouchControls {
                 .into_values()
                 .flatten()
                 .collect();
-        all_tokens.extend(std::mem::take(&mut self.latched_custom));
+        for idx in std::mem::take(&mut self.latched_custom_buttons) {
+            if let Some(btn) = self.settings.custom_buttons.get(idx) {
+                all_tokens.extend(btn.active_tokens());
+            }
+        }
         self.custom_events
             .extend(all_tokens.into_iter().map(|k| (k, false)));
     }
@@ -653,7 +661,7 @@ mod tests {
             assert_eq!(t.key_events(), [(token.into(), true)]);
         }
         t.clear_world_gesture();
-        assert_eq!(t.held_custom_tokens().count(), 3);
+        assert_eq!(t.held_custom_tokens().len(), 3);
         assert_eq!(t.poll_state(), PadState::default());
         assert!(t.inventory_update(2, [0.0, 0.0], false, true));
         assert_eq!(t.key_events(), [("action:key.attack".into(), false)]);
@@ -782,5 +790,114 @@ mod tests {
         // Slide off button 3 into empty space (0.80, 0.50) -> button 3 releases immediately
         t.update(1, [0.80, 0.50], false, false);
         assert_eq!(t.key_events(), [("key.keyboard.3".into(), false)]);
+    }
+
+    #[test]
+    fn duplicate_input_buttons_preserve_independent_ownership_and_ref_counted_release() {
+        let mut t = TouchControls::default();
+        t.viewport(1920, 1080);
+        t.settings.set_control_style(layout::ControlStyle::GoyControl);
+        t.settings.custom_buttons.clear();
+
+        let mut btn_a = CustomButton::new("key.keyboard.left.shift".into(), 0);
+        let mut btn_b = CustomButton::new("key.keyboard.left.shift".into(), 1);
+        for m in 0..3 {
+            btn_a.layouts[m].center = [0.25, 0.50];
+            btn_a.layouts[m].size = 0.10;
+            btn_a.layouts[m].toggleable = true;
+            btn_b.layouts[m].center = [0.75, 0.50];
+            btn_b.layouts[m].size = 0.10;
+            btn_b.layouts[m].toggleable = true;
+        }
+        t.settings.custom_buttons.push(btn_a);
+        t.settings.custom_buttons.push(btn_b);
+
+        // Toggle Button A on: ONLY Button A is toggled, NEVER Button B!
+        t.update(1, [0.25, 0.50], true, false);
+        t.update(1, [0.25, 0.50], false, true);
+        assert!(t.custom_button_toggled(0));
+        assert!(!t.custom_button_toggled(1));
+        assert_eq!(t.key_events(), [("key.keyboard.left.shift".into(), true)]);
+
+        // Toggle Button B on: both toggled, NO duplicate press event!
+        t.update(2, [0.75, 0.50], true, false);
+        t.update(2, [0.75, 0.50], false, true);
+        assert!(t.custom_button_toggled(0));
+        assert!(t.custom_button_toggled(1));
+        assert!(t.key_events().is_empty());
+
+        // Toggle Button A off: Button B stays toggled and key stays held!
+        t.update(3, [0.25, 0.50], true, false);
+        t.update(3, [0.25, 0.50], false, true);
+        assert!(!t.custom_button_toggled(0));
+        assert!(t.custom_button_toggled(1));
+        assert!(t.key_events().is_empty());
+
+        // Toggle Button B off: last holder gone -> key releases!
+        t.update(4, [0.75, 0.50], true, false);
+        t.update(4, [0.75, 0.50], false, true);
+        assert!(!t.custom_button_toggled(0));
+        assert!(!t.custom_button_toggled(1));
+        assert_eq!(t.key_events(), [("key.keyboard.left.shift".into(), false)]);
+    }
+
+    #[test]
+    fn event_slot_4_binds_independently_persists_and_dispatches_in_priority_order() {
+        let mut btn = CustomButton::new("key.keyboard.unknown".into(), 0);
+        // Binding Event Slot #4 when Slot #1 is unassigned MUST stay in fourth_key!
+        btn.set_event_slot(3, "key.mouse.right".into());
+        assert_eq!(btn.event_slot(0), "key.keyboard.unknown");
+        assert_eq!(btn.event_slot(3), "key.mouse.right");
+
+        btn.set_event_slot(0, "key.mouse.left".into());
+        btn.set_event_slot(1, "key.keyboard.space".into());
+        btn.set_event_slot(2, "key.keyboard.1".into());
+        assert_eq!(btn.event_slot(0), "key.mouse.left");
+        assert_eq!(btn.event_slot(1), "key.keyboard.space");
+        assert_eq!(btn.event_slot(2), "key.keyboard.1");
+        assert_eq!(btn.event_slot(3), "key.mouse.right");
+
+        // JSON round-trip preserves all 4 event slots
+        let json = serde_json::to_string(&btn).expect("serialize custom button");
+        let parsed: CustomButton = serde_json::from_str(&json).expect("deserialize custom button");
+        assert_eq!(parsed, btn);
+
+        // Active tokens dispatch in priority order: hotbar (0) -> jump (1) -> mouse (2)
+        let active = parsed.active_tokens();
+        assert_eq!(
+            active,
+            vec![
+                "key.keyboard.1",
+                "key.keyboard.space",
+                "key.mouse.left",
+                "key.mouse.right",
+            ]
+        );
+
+        let mut t = TouchControls::default();
+        t.viewport(1920, 1080);
+        t.settings.custom_buttons.clear();
+        t.settings.custom_buttons.push(parsed);
+        let center = t.custom_placement(0).center;
+        t.update(1, center, true, false);
+        assert_eq!(
+            t.key_events(),
+            vec![
+                ("key.keyboard.1".into(), true),
+                ("key.keyboard.space".into(), true),
+                ("key.mouse.left".into(), true),
+                ("key.mouse.right".into(), true),
+            ]
+        );
+        t.update(1, center, false, true);
+        assert_eq!(
+            t.key_events(),
+            vec![
+                ("key.mouse.right".into(), false),
+                ("key.mouse.left".into(), false),
+                ("key.keyboard.space".into(), false),
+                ("key.keyboard.1".into(), false),
+            ]
+        );
     }
 }

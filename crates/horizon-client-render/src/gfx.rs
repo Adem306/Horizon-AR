@@ -1340,10 +1340,12 @@ fn backend_order(api: GraphicsApi, os: &str, wgpu_backend: bool) -> Vec<wgpu::Ba
         return vec![Backends::default()];
     }
     let windows = os == "windows";
+    let android = os == "android";
     match api {
         GraphicsApi::Auto if windows => vec![Backends::VULKAN, Backends::DX12, Backends::GL],
         GraphicsApi::Auto => vec![Backends::VULKAN, Backends::GL],
         GraphicsApi::Dx12 if windows => vec![Backends::DX12],
+        GraphicsApi::Vulkan if android => vec![Backends::VULKAN, Backends::GL],
         GraphicsApi::Vulkan | GraphicsApi::Dx12 => vec![Backends::VULKAN],
         GraphicsApi::OpenGl => vec![Backends::GL],
     }
@@ -1370,10 +1372,47 @@ pub(crate) fn is_powervr_adapter(name: &str, vendor: u32, driver: &str) -> bool 
     vendor == 0x1010
         || name.contains("powervr")
         || name.contains("bxm")
+        || name.contains("axm")
+        || name.contains("dxt")
         || name.contains("b-series")
         || name.contains("rogue")
+        || name.contains("ge8")
+        || name.contains("gm9")
+        || name.contains("gx6")
         || driver.contains("powervr")
-        || driver.contains("imagination") || driver.starts_with("img ")
+        || driver.contains("imgtec")
+        || driver.contains("imagination")
+        || driver.starts_with("img ")
+        || driver.contains("pvr")
+}
+
+/// Mobile GPUs that need conservative feature/limit clamping (PowerVR, Mali-G52/G31/T-series, Unisoc).
+#[allow(dead_code)]
+pub(crate) fn is_conservative_mobile_adapter(name: &str, vendor: u32, driver: &str) -> bool {
+    if is_powervr_adapter(name, vendor, driver) {
+        return true;
+    }
+    let name = name.to_ascii_lowercase();
+    let driver = driver.to_ascii_lowercase();
+    name.contains("mali-g52")
+        || name.contains("mali-g31")
+        || name.contains("mali-t")
+        || name.contains("unisoc")
+        || name.contains("spreadtrum")
+        || driver.contains("unisoc")
+}
+
+/// Clamps adapter limits safely for mobile compatibility / GLES 3.0 fallback without
+/// requesting unsupported extensions or exceeding vendor limits.
+#[allow(dead_code)]
+pub(crate) fn mobile_compat_limits(adapter_limits: &wgpu::Limits, gl: bool) -> wgpu::Limits {
+    let base = if gl {
+        wgpu::Limits::downlevel_webgl2_defaults()
+    } else {
+        wgpu::Limits::downlevel_defaults()
+    };
+    base.using_resolution(adapter_limits.clone())
+        .using_alignment(adapter_limits.clone())
 }
 #[cfg(target_os = "android")]
 fn is_powervr(info: &wgpu::AdapterInfo) -> bool {
@@ -1659,7 +1698,7 @@ async fn open_backend(
         },
         label: Some("Horizon device"),
         required_features: features,
-        required_limits: limits,
+        required_limits: limits.clone(),
         ..Default::default()
     };
     #[cfg(not(target_os = "macos"))]
@@ -1672,6 +1711,28 @@ async fn open_backend(
     let opened = match opened {
         Some(opened) => opened,
         None => adapter.request_device(&desc).await,
+    };
+    // Graceful degradation for Android / mobile GPUs (Mali-G52, Unisoc, PowerVR, legacy GLES 3.0):
+    // if full features/limits fail device creation, retry in compatibility mode with empty optional
+    // features and clamped downlevel limits before giving up on this backend.
+    let opened = match opened {
+        Ok(ok) => Ok(ok),
+        Err(first_err) if cfg!(target_os = "android") => {
+            log::warn!(
+                "Horizon renderer: {name} device open failed with full features ({first_err});                  retrying {name} in compatibility mode"
+            );
+            let compat_limits =
+                mobile_compat_limits(&limits, info.backend == wgpu::Backend::Gl);
+            let compat_desc = wgpu::DeviceDescriptor {
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+                label: Some("Horizon device (compat)"),
+                required_features: wgpu::Features::empty(),
+                required_limits: compat_limits,
+                ..Default::default()
+            };
+            adapter.request_device(&compat_desc).await.map_err(|_| first_err)
+        }
+        Err(e) => Err(e),
     };
     match opened {
         Ok((device, queue)) => {
@@ -4060,13 +4121,19 @@ impl Renderer {
             Some(surface) => surface,
             None => self.instance.create_surface(self.window.clone())?,
         };
-        let configured = Self::configure(
-            &self.device,
-            &surface,
-            &self.surface_config(),
-            self.hdr.as_ref(),
-            &self.device_lost,
-        );
+        let sc = self.surface_config();
+        let max_dim = self.device.limits().max_texture_dimension_2d;
+        let configured = if drawable_size(sc.width, sc.height, max_dim) {
+            Self::configure(
+                &self.device,
+                &surface,
+                &sc,
+                self.hdr.as_ref(),
+                &self.device_lost,
+            )
+        } else {
+            Err("surface extent not yet drawable".into())
+        };
         if let Err(e) = &configured {
             log::warn!(
                 "Horizon renderer: the new window surface did not configure ({e}); retrying"
@@ -9776,6 +9843,36 @@ mod tests {
         assert!(!is_software(wgpu::DeviceType::IntegratedGpu));
         assert!(!is_software(wgpu::DeviceType::VirtualGpu));
     }
+    #[test]
+    fn powervr_and_android_fallback_chains_cover_legacy_gpus() {
+        use super::{
+            GraphicsApi, backend_order, is_conservative_mobile_adapter, is_powervr_adapter,
+            mobile_compat_limits,
+        };
+        assert!(is_powervr_adapter("PowerVR Rogue GE8320", 0x1010, "imgtec"));
+        assert!(is_powervr_adapter("PowerVR GM9446", 0, "pvr"));
+        assert!(is_powervr_adapter("PowerVR DXT-48-1536", 0, ""));
+        assert!(is_conservative_mobile_adapter("Mali-G52 MC2", 0x13b5, "ARM"));
+        assert!(is_conservative_mobile_adapter("Unisoc T606", 0, "unisoc"));
+        assert!(!is_conservative_mobile_adapter("Adreno (TM) 750", 0x5143, "Qualcomm"));
+        assert_eq!(
+            backend_order(GraphicsApi::Auto, "android", false),
+            [wgpu::Backends::VULKAN, wgpu::Backends::GL]
+        );
+        assert_eq!(
+            backend_order(GraphicsApi::Vulkan, "android", false),
+            [wgpu::Backends::VULKAN, wgpu::Backends::GL]
+        );
+        assert_eq!(
+            backend_order(GraphicsApi::OpenGl, "android", false),
+            [wgpu::Backends::GL]
+        );
+        let gl_limits = mobile_compat_limits(&wgpu::Limits::downlevel_webgl2_defaults(), true);
+        assert!(gl_limits.max_texture_dimension_2d >= 2048);
+        let vk_limits = mobile_compat_limits(&wgpu::Limits::downlevel_defaults(), false);
+        assert!(vk_limits.max_texture_dimension_2d >= 2048);
+    }
+
     #[test]
     fn powervr_adapter_detection() {
         use super::is_powervr_adapter;

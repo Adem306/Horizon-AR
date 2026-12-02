@@ -411,12 +411,13 @@ private fun HorizonPlayDashboard(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "CHANGELOG — MINECRAFT 26.3 • HORIZON ANDROID v1.0.1",
+                            text = "CHANGELOG — MINECRAFT 26.3 • HORIZON ANDROID v1.0.2",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text("• Uncapped Max FPS (260 FPS) with Vulkan non-blocking swapchain & 120Hz+ display")
-                        Text("• Native horizon-port-pack compiler (.jar -> .hmod + .hnmod) & Modrinth auto-port")
+                        Text("• NOTICE: Horizon Android will soon be archived and replaced by Diamond Launcher — Join Discord: https://discord.gg/CjyWBu2mC7")
+                        Text("• Native horizon-port-pack compiler (.jar -> .hmod) & Modrinth auto-port")
                         Text("• Google Sans typography, Jetpack Compose Material You UI & GoyControl snap-grid")
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -443,7 +444,7 @@ private fun HorizonPlayDashboard(
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
-                            text = "horizon-port-pack • API 415 • .hnmod/.hmod",
+                            text = "horizon-port-pack • API 415 • .hmod",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )

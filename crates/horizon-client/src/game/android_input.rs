@@ -131,9 +131,10 @@ impl Game<'_> {
         self.pad
             .touch
             .held_custom_tokens()
-            .chain(self.pad.late_custom_releases.iter().map(String::as_str))
+            .into_iter()
+            .chain(self.pad.late_custom_releases.iter().cloned())
             .any(|token| {
-                if let Some(mapping) = token.strip_prefix("action:") {
+                if let Some(mapping) = token.as_str().strip_prefix("action:") {
                     horizon_client::keybinds::key_code(
                         horizon_client::keybinds::KeyBinds::default_of(mapping),
                     ) == Some(key)
@@ -153,9 +154,10 @@ impl Game<'_> {
         self.pad
             .touch
             .held_custom_tokens()
-            .chain(self.pad.late_custom_releases.iter().map(String::as_str))
+            .into_iter()
+            .chain(self.pad.late_custom_releases.iter().cloned())
             .any(|token| {
-                if let Some(mapping) = token.strip_prefix("action:") {
+                if let Some(mapping) = token.as_str().strip_prefix("action:") {
                     horizon_client::keybinds::mouse_button(
                         horizon_client::keybinds::KeyBinds::default_of(mapping),
                     ) == Some(button)

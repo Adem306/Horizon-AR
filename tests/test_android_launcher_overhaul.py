@@ -790,15 +790,16 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("pub fn export_folder_prepared(", documents)
         self.assertIn("self.catalog.fm_clipboard = Some((vec![zip_path], false));", launcher_pages)
 
-        # 3. Mods folder syncs native mods (.hnmod) and enabled bundled mods (.mod.json) so it never shows empty
+        # 3. Mods folder syncs Horizon mods (.hmod) and enabled bundled mods (.mod.json) so it never shows empty
         self.assertIn("pub fn sync_mods_folder(profile_root: &Path)", doc_store)
         self.assertIn("sync_mods_folder(profile_root);", doc_store)
         self.assertIn("crate::document_store::sync_mods_folder(&game);", catalog)
 
-        # 4. .hnmod and .jar import, validation, canonical ID extraction, auto-enabling, and in-game Options > Mods listing
+        # 4. .hmod and .jar import, validation, canonical ID extraction, auto-enabling, and .hnmod removal
         content_files = (ROOT / "crates/horizon-client/src/content_files.rs").read_text(encoding="utf-8")
         native_hooks = (ROOT / "crates/horizon-client/src/game/native_hooks.rs").read_text(encoding="utf-8")
-        self.assertIn('lower.ends_with(".hmod") || lower.ends_with(".hnmod") || lower.ends_with(".jar")', content_files)
+        self.assertIn('lower.ends_with(".hmod") || lower.ends_with(".jar")', content_files)
+        self.assertIn("legacy_hnmod_files_are_ignored", content_files)
         self.assertIn("pub fn read_mod_archive_id(", content_files)
         self.assertIn("content_files::read_mod_archive_id(&staged, &name)?;", documents)
         self.assertIn("ensure_dynamic_mods_loaded", _read_repo_file("crates/horizon-client/src/game/android_bundled.rs"))
@@ -860,44 +861,19 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("pub fn transpile_jar_to_horizon_mods(", jar_transpiler)
         self.assertIn("pub use generated::Hooks;", mod_api)
 
-        # 6. End-to-end execution of standalone real_java_to_hnmod_compiler.py on a synthetic Fabric .jar
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            jar_path = tmp_path / "vein_zoom_wrench.jar"
-            out_hnmod = tmp_path / "vein_zoom_wrench.hnmod"
-            cp_strings = [b"VeinMinerHandler", b"rotateBlock", b"fovZoom", b"KeyMapping", b"/veinmine"]
-            cp_bytes = bytearray()
-            for s in cp_strings:
-                cp_bytes.append(1)
-                cp_bytes.extend(struct.pack(">H", len(s)))
-                cp_bytes.extend(s)
-            cls_bytes = b"\xca\xfe\xba\xbe\x00\x00\x00\x3d" + struct.pack(">H", len(cp_strings) + 1) + bytes(cp_bytes) + b"\x00" * 16
-            with zipfile.ZipFile(jar_path, "w") as zf:
-                zf.writestr("fabric.mod.json", json.dumps({
-                    "id": "vein-zoom-wrench",
-                    "name": "Vein Zoom Wrench",
-                    "version": "1.2.0",
-                    "description": "Test Java mod for bytecode transpiler"
-                }))
-                zf.writestr("com/example/VeinMinerHandler.class", cls_bytes)
-            res = subprocess.run(
-                ["python3", str(ROOT / "packaging/android/real_java_to_hnmod_compiler.py"), str(jar_path), "--out", str(out_hnmod.parent)],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            self.assertTrue(out_hnmod.is_file(), res.stdout + res.stderr)
-            with zipfile.ZipFile(out_hnmod, "r") as hz:
-                names = set(hz.namelist())
-                self.assertIn("horizon-native.json", names)
-                self.assertIn("mixins/vein_zoom_wrench/horizon-mixin.toml", names)
-                self.assertIn("mixins/vein_zoom_wrench/destroy.rs", names)
-                self.assertIn("mixins/vein_zoom_wrench/use.rs", names)
-                self.assertIn("mixins/vein_zoom_wrench/key.rs", names)
+        # 6. Legacy real_java_to_hnmod_compiler.py is removed and v1.0.2 release markers are present
+        self.assertFalse((ROOT / "packaging/android/real_java_to_hnmod_compiler.py").exists())
+        build_gradle = _read_repo_file("packaging/android/build.gradle")
+        self.assertIn("versionName '1.0.2'", build_gradle)
+        updater_rs = _read_repo_file("crates/horizon-client/src/android/updater.rs")
+        self.assertIn('CURRENT_VERSION: &str = "1.0.2"', updater_rs)
+        ui_theme_rs = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
+        self.assertIn("PIXEL_MEDIUM", ui_theme_rs)
+        self.assertIn("release_launcher_caches", ui_theme_rs)
+        self.assertIn("Diamond Launcher", launcher_pages)
+        self.assertIn("https://discord.gg/CjyWBu2mC7", launcher_pages)
 
-
-
-    def test_realtime_hnmod_runtime_shader_fps_gles_mouse_and_button_shapes(self):
+    def test_realtime_hmod_runtime_shader_fps_gles_mouse_and_button_shapes(self):
         # 1. native_hooks.rs must satisfy hook_points_stay_hookable (no #[cfg] or ! before #[cfg(test)])
         native_hooks = _read_repo_file("crates/horizon-client/src/game/native_hooks.rs")
         prod_hooks = native_hooks.split("#[cfg(test)]")[0]
@@ -924,7 +900,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("seen_mod_ids", catalog)
         self.assertIn("install_builtin_horizon_mod(&project.id, &game)", catalog)
 
-        # 4. In-process live .hnmod execution in android_bundled.rs
+        # 4. In-process live .hmod execution in android_bundled.rs
         android_bundled = _read_repo_file("crates/horizon-client/src/game/android_bundled.rs")
         for feat in [
             "appleskin_hud",
@@ -1211,9 +1187,9 @@ class LauncherOverhaulTests(unittest.TestCase):
         theme_lib = _read_repo_file("crates/horizon-theme/src/lib.rs")
         self.assertIn('pub const FONT: &str = "Bricolage Grotesque";', theme_lib)
         ui_theme = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
-        self.assertIn("f(horizon_theme::fonts::BRICOLAGE_REGULAR)", ui_theme)
-        self.assertIn("f(horizon_theme::fonts::BRICOLAGE_MEDIUM)", ui_theme)
-        self.assertIn("f(horizon_theme::fonts::BRICOLAGE_SEMIBOLD)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::PIXEL_MEDIUM)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::PIXEL_SEMIBOLD)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::PIXEL_BOLD)", ui_theme)
         self.assertIn("let t = motion::ambient_time();", ui_theme)
         lp_rs = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
         self.assertIn("let radius = (h * 0.22).clamp(6.0, 10.0);", lp_rs)
@@ -1373,9 +1349,9 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("pub const GOOGLE_SANS_BOLD: &[u8]", theme_lib)
 
         ui_theme = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
-        self.assertIn("f(horizon_theme::fonts::GOOGLE_SANS_REGULAR)", ui_theme)
-        self.assertIn("f(horizon_theme::fonts::GOOGLE_SANS_MEDIUM)", ui_theme)
-        self.assertIn("f(horizon_theme::fonts::GOOGLE_SANS_SEMIBOLD)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::PIXEL_MEDIUM)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::PIXEL_SEMIBOLD)", ui_theme)
+        self.assertIn("f(horizon_theme::fonts::PIXEL_BOLD)", ui_theme)
         self.assertIn("pub fn m3_tonal_card(", ui_theme)
 
         # 2. Verify True Compiler & Full 10-File horizon-mixins Bundle Generation + Unified .hmod (#5865) + Native .so Builder

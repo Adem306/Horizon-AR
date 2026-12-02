@@ -43,13 +43,15 @@ impl UploadBudget {
                 Duration::from_millis(2)
             };
             let boost = budget.byte_limit >= (4 << 20);
-            if frame_dt > Duration::from_millis(22) && !boost {
-                budget.byte_limit = budget.byte_limit.min(1 << 20);
+            // Keep per-frame upload stalls tight on mobile (especially Helio G85 / Mali-G52
+            // targeting 90-100 FPS): throttle aggressively once frame time exceeds 14ms or
+            // during active camera/menu input.
+            if frame_dt > Duration::from_millis(18) && !boost {
+                budget.byte_limit = budget.byte_limit.min(512 << 10);
                 budget.time_limit = Some(Duration::from_millis(1));
-            } else if (frame_dt > Duration::from_millis(18) || interactive) && !boost {
+            } else if (frame_dt > Duration::from_millis(14) || interactive) && !boost {
                 budget.byte_limit = budget.byte_limit.min(max_upload / 2);
-                budget.time_limit =
-                    Some(max_time.clamp(Duration::from_millis(1), Duration::from_millis(2)));
+                budget.time_limit = Some(Duration::from_millis(1));
             } else {
                 budget.byte_limit = budget.byte_limit.min(max_upload);
                 budget.time_limit = Some(max_time);

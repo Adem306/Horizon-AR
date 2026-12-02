@@ -56,12 +56,35 @@ pub fn query_srv(name: &str) -> Option<Vec<u8>> {
         if fd < 0 {
             return None;
         }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let mut ready = PollFd {
             fd,
             events: 1,
             revents: 0,
         };
-        if poll(&mut ready, 1, 5000) <= 0 || ready.revents & 1 == 0 {
+        let poll_ok = loop {
+            let remaining = deadline
+                .saturating_duration_since(std::time::Instant::now())
+                .as_millis()
+                .min(5000) as c_int;
+            if remaining <= 0 {
+                break false;
+            }
+            ready.revents = 0;
+            let rc = poll(&mut ready, 1, remaining);
+            if rc > 0 {
+                break (ready.revents & 1) != 0;
+            }
+            if rc == 0 {
+                break false;
+            }
+            // Retry on EINTR; abort on any other poll error.
+            let err = std::io::Error::last_os_error();
+            if err.kind() != std::io::ErrorKind::Interrupted {
+                break false;
+            }
+        };
+        if !poll_ok {
             // Both cancel and result consume/close the descriptor; exactly one
             // must run, including timeout and interrupted-poll paths.
             cancel(fd);
@@ -70,7 +93,7 @@ pub fn query_srv(name: &str) -> Option<Vec<u8>> {
         let mut response = vec![0u8; 65535];
         let mut rcode = 0;
         let len = result(fd, &mut rcode, response.as_mut_ptr(), response.len());
-        if len < 12 || len as usize > response.len() {
+        if rcode != 0 || len < 12 || len as usize > response.len() {
             return None;
         }
         response.truncate(len as usize);

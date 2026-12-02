@@ -475,7 +475,19 @@ public final class HorizonActivity extends android.app.NativeActivity {
 
     public static void installApk(android.content.Context context, String apkFilePath) {
         java.io.File file = new java.io.File(apkFilePath);
-        if (!file.exists()) return;
+        if (!file.exists() || !file.isFile()) return;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            try {
+                if (!context.getPackageManager().canRequestPackageInstalls()) {
+                    android.content.Intent perm = new android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            android.net.Uri.parse("package:" + context.getPackageName()));
+                    perm.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(perm);
+                    return;
+                }
+            } catch (Throwable ignored) {}
+        }
         try {
             java.lang.reflect.Method m = android.os.StrictMode.class.getMethod("disableDeathOnFileUriExposure");
             m.invoke(null);

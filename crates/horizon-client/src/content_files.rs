@@ -31,7 +31,7 @@ impl Kind {
         let lower = name.to_ascii_lowercase();
         match self {
             Self::Mods => {
-                lower.ends_with(".hmod") || lower.ends_with(".hnmod") || lower.ends_with(".jar") || lower.ends_with(".hpack") || lower.ends_with(".mrpack")
+                lower.ends_with(".hmod") || lower.ends_with(".jar") || lower.ends_with(".hpack") || lower.ends_with(".mrpack")
             }
             Self::Packs => lower.ends_with(".zip"),
             Self::Shaders => lower.ends_with(".zip") || lower.ends_with(".hshader"),
@@ -176,7 +176,7 @@ pub fn validate(
     Ok(kind == Kind::Shaders && native_shader)
 }
 
-/// Validates a `.hmod`, `.hnmod`, or `.jar` archive at `path` and returns `(canonical_mod_id, extension)`.
+/// Validates a `.hmod` or `.jar` archive at `path` and returns `(canonical_mod_id, extension)`.
 pub fn read_mod_archive_id(path: &Path, original_name: &str) -> crate::Result<(String, &'static str)> {
     let lower = original_name.to_ascii_lowercase();
     let file = std::fs::File::open(path)?;
@@ -204,28 +204,13 @@ pub fn read_mod_archive_id(path: &Path, original_name: &str) -> crate::Result<(S
         return Ok((pack.manifest.id, "hpack"));
     }
 
-    if lower.ends_with(".hnmod") || has_native_json {
-        if let Ok(bundle) = horizon_mods::index::native::Bundle::read(path) {
-            return Ok((bundle.manifest.id, "hnmod"));
-        }
-        if let Ok(entry) = zip.by_name("horizon-native.json") {
-            let mut buf = Vec::new();
-            entry.take(65536).read_to_end(&mut buf)?;
-            let val: serde_json::Value = serde_json::from_slice(&buf)
-                .map_err(|e| format!("Invalid horizon-native.json: {e}"))?;
-            if let Some(id) = val.get("id").and_then(|v| v.as_str()) {
-                let clean = id.trim();
-                if plain_name(clean) {
-                    return Ok((clean.to_owned(), "hnmod"));
-                }
-            }
-        }
-        if has_hmod_toml {
-            let pkg = horizon_mods::Package::read(path)
-                .map_err(|e| format!("Invalid Horizon mod: {e}"))?;
-            return Ok((pkg.manifest.id, "hmod"));
-        }
-        return Err("Invalid .hnmod package: missing valid horizon-native.json manifest".into());
+    if lower.ends_with(".hnmod") {
+        return Err("Legacy .hnmod packages are no longer supported; install a .hmod or .jar mod instead.".into());
+    }
+    if has_native_json && has_hmod_toml {
+        let pkg = horizon_mods::Package::read(path)
+            .map_err(|e| format!("Invalid Horizon mod: {e}"))?;
+        return Ok((pkg.manifest.id, "hmod"));
     }
 
     if lower.ends_with(".jar") && !has_hmod_toml {
@@ -370,5 +355,11 @@ mod tests {
         assert_eq!(out, b"test");
         assert!(copy_bounded(&mut io::repeat(0), &mut io::sink(), |_| true).is_err());
         assert!(copy_bounded(&mut Cursor::new(b"test"), &mut io::sink(), |_| false).is_err());
+    }
+
+    #[test]
+    fn legacy_hnmod_files_are_ignored() {
+        assert!(!Kind::Mods.accepts("legacy_mod.hnmod"));
+        assert!(Kind::Mods.accepts("modern_mod.hmod"));
     }
 }

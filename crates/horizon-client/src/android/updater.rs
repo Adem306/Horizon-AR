@@ -8,7 +8,7 @@ use std::{
     },
 };
 
-pub const CURRENT_VERSION: &str = "1.0.1";
+pub const CURRENT_VERSION: &str = "1.0.2";
 pub const REPO: &str = "GoyDevv/Horizon-Android";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -76,15 +76,54 @@ pub fn is_newer_version(remote: &str, current: &str) -> bool {
     parse_version(remote) > parse_version(current)
 }
 
-/// Fetches the latest release from the repository and parses release metadata.
+/// Maps an HTTP status code from GitHub Releases into a user-actionable error.
+pub fn classify_github_http_error(status: u16, retry_after: Option<&str>) -> String {
+    match status {
+        403 | 429 => {
+            if let Some(secs) = retry_after {
+                format!("GitHub API rate limit reached. Try again in {secs}s.")
+            } else {
+                "GitHub API rate limit reached. Try again in a few minutes.".into()
+            }
+        }
+        404 => "No published release found yet.".into(),
+        500..=599 => format!("GitHub Releases is temporarily unavailable (HTTP {status})."),
+        _ => format!("GitHub Releases returned HTTP {status}."),
+    }
+}
+
+/// Fetches the latest release from the repository with bounded retries and rate-limit handling.
 pub fn check_for_update() -> Result<Option<ReleaseInfo>, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let resp = ureq::get(&url)
-        .set("User-Agent", &format!("Horizon-Android/{CURRENT_VERSION}"))
-        .set("Accept", "application/vnd.github.v3+json")
-        .timeout(std::time::Duration::from_secs(12))
-        .call()
-        .map_err(|e| format!("Could not reach GitHub Releases: {e}"))?;
+    let mut last_err = String::new();
+    let mut resp_opt = None;
+    for attempt in 0..3u32 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(400 * (1u64 << attempt)));
+        }
+        match ureq::get(&url)
+            .set("User-Agent", &format!("Horizon-Android/{CURRENT_VERSION}"))
+            .set("Accept", "application/vnd.github.v3+json")
+            .timeout(std::time::Duration::from_secs(12))
+            .call()
+        {
+            Ok(r) => {
+                resp_opt = Some(r);
+                break;
+            }
+            Err(ureq::Error::Status(code, response)) => {
+                let retry_after = response.header("Retry-After").map(str::to_owned);
+                last_err = classify_github_http_error(code, retry_after.as_deref());
+                if code == 403 || code == 404 || code == 429 {
+                    return Err(last_err);
+                }
+            }
+            Err(e) => {
+                last_err = format!("Could not reach GitHub Releases: {e}");
+            }
+        }
+    }
+    let resp = resp_opt.ok_or(last_err)?;
 
     let val: Value = resp
         .into_json()
@@ -182,6 +221,7 @@ pub fn download_and_install_in_background(info: ReleaseInfo, home: PathBuf) {
                 let updates_dir = home.join("updates");
                 std::fs::create_dir_all(&updates_dir).map_err(|e| e.to_string())?;
                 let apk_path = updates_dir.join(&info.asset_name);
+                let part_path = updates_dir.join(format!("{}.part", info.asset_name));
 
                 let resp = ureq::get(&url)
                     .set("User-Agent", &format!("Horizon-Android/{CURRENT_VERSION}"))
@@ -195,11 +235,13 @@ pub fn download_and_install_in_background(info: ReleaseInfo, home: PathBuf) {
                     .unwrap_or(info.size_bytes);
 
                 let mut reader = resp.into_reader();
-                let mut file = std::fs::File::create(&apk_path).map_err(|e| e.to_string())?;
+                let mut file = std::fs::File::create(&part_path).map_err(|e| e.to_string())?;
+                let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
                 let mut buffer = [0u8; 65536];
                 let mut downloaded = 0u64;
 
                 loop {
+                    use sha2::Digest as _;
                     use std::io::{Read, Write};
                     let n = reader
                         .read(&mut buffer)
@@ -207,6 +249,7 @@ pub fn download_and_install_in_background(info: ReleaseInfo, home: PathBuf) {
                     if n == 0 {
                         break;
                     }
+                    hasher.update(&buffer[..n]);
                     file.write_all(&buffer[..n])
                         .map_err(|e| format!("Disk write error: {e}"))?;
                     downloaded += n as u64;
@@ -222,7 +265,17 @@ pub fn download_and_install_in_background(info: ReleaseInfo, home: PathBuf) {
                         total: total_len,
                     });
                 }
+                if total_len > 0 && downloaded != total_len {
+                    let _ = std::fs::remove_file(&part_path);
+                    return Err(format!(
+                        "Incomplete download ({downloaded} of {total_len} bytes). Try again."
+                    ));
+                }
+                let digest = <sha2::Sha256 as sha2::Digest>::finalize(hasher);
+                log::info!("Update APK SHA-256: {:x}", digest);
                 file.sync_all().map_err(|e| e.to_string())?;
+                drop(file);
+                std::fs::rename(&part_path, &apk_path).map_err(|e| e.to_string())?;
                 Ok(apk_path)
             })();
 
@@ -281,7 +334,11 @@ mod tests {
         assert_eq!(parse_version("v1.0.1"), (1, 0, 1, 0));
         assert_eq!(parse_version("1.2.3-dev.4"), (1, 2, 3, 4));
 
+        assert!(is_newer_version("1.0.2", "1.0.1"));
         assert!(is_newer_version("1.0.1", "1.0.0"));
+        assert!(classify_github_http_error(429, Some("60")).contains("60s"));
+        assert!(classify_github_http_error(403, None).contains("rate limit"));
+        assert!(classify_github_http_error(503, None).contains("503"));
         assert!(is_newer_version("v1.1.0", "1.0.0"));
         assert!(is_newer_version("2.0.0", "1.9.9"));
         assert!(!is_newer_version("1.0.0", "1.0.0"));

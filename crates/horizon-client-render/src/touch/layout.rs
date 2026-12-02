@@ -2395,8 +2395,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
 
         let mut settings = Settings::default();
-        assert!(settings.virtual_mouse_enabled);
-        settings.virtual_mouse_enabled = false;
+        assert!(!settings.virtual_mouse_enabled);
+        settings.virtual_mouse_enabled = true;
         settings.virtual_mouse_sensitivity = 1.75;
         settings.virtual_mouse_pointer_scale = 1.6;
         settings.vibrate = false;
@@ -2406,14 +2406,14 @@ mod tests {
         assert!(settings.sprint_toggle);
 
         settings.switch_control_system(&tmp, ControlStyle::GoyControl);
-        assert!(!settings.virtual_mouse_enabled);
+        assert!(settings.virtual_mouse_enabled);
         assert_eq!(settings.virtual_mouse_sensitivity, 1.75);
         assert_eq!(settings.virtual_mouse_pointer_scale, 1.6);
         assert!(!settings.vibrate);
         assert!(settings.auto_jump);
 
         settings.switch_control_system(&tmp, ControlStyle::Mcpe);
-        assert!(!settings.virtual_mouse_enabled);
+        assert!(settings.virtual_mouse_enabled);
         assert_eq!(settings.virtual_mouse_sensitivity, 1.75);
         assert_eq!(settings.virtual_mouse_pointer_scale, 1.6);
         assert!(!settings.vibrate);

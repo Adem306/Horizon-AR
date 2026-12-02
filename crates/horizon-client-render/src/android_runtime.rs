@@ -244,6 +244,27 @@ mod input_tests {
 
 // Disposable decoded-audio and empty mesh buffers only, not total RAM/VRAM.
 static CACHE_BUDGET_MIB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static DEVICE_MEMORY_MIB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub fn configure_device_memory_mib(mib: u32) {
+    DEVICE_MEMORY_MIB.store(mib, Ordering::Relaxed);
+}
+pub fn device_memory_mib() -> u32 {
+    DEVICE_MEMORY_MIB.load(Ordering::Relaxed)
+}
+/// Recommends a safe disposable cache ceiling based on physical device RAM.
+pub fn recommended_cache_budget_mib(total_ram_mib: u32) -> u32 {
+    if total_ram_mib == 0 {
+        80
+    } else if total_ram_mib <= 3072 {
+        32
+    } else if total_ram_mib <= 4608 {
+        48
+    } else if total_ram_mib <= 6656 {
+        64
+    } else {
+        80
+    }
+}
 pub fn configure_cache_budget(mib: u32) {
     CACHE_BUDGET_MIB.store(mib.min(1024), Ordering::Relaxed);
 }
@@ -265,6 +286,10 @@ mod cache_budget_tests {
     #[test]
     fn default_preserves_existing_sizes_and_custom_total_is_bounded() {
         assert_eq!(super::cache_budgets(0), (16 << 20, 64 << 20));
+        assert_eq!(super::recommended_cache_budget_mib(2048), 32);
+        assert_eq!(super::recommended_cache_budget_mib(4096), 48);
+        assert_eq!(super::recommended_cache_budget_mib(6144), 64);
+        assert_eq!(super::recommended_cache_budget_mib(8192), 80);
         for mib in [1, 16, 32, 64, 128, 1024] {
             let (mesh, sound) = super::cache_budgets(mib);
             assert_eq!(mesh + sound, mib as usize * (1 << 20));

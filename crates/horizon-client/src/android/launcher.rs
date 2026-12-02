@@ -633,6 +633,7 @@ impl Launcher {
                 gpu_batching: self.catalog.config.renderer == crate::catalog::RendererMode::Vulkan,
             };
             crate::document_store::set_game_active(true);
+            horizon_client::ui_theme::release_launcher_caches();
             let game = match crate::game_launch::start(request) {
                 Ok(game) => game,
                 Err(error) => {

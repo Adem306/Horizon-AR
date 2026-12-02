@@ -420,7 +420,6 @@ pub fn export_file(
     }
     let mime = if lower.ends_with(".zip")
         || lower.ends_with(".hmod")
-        || lower.ends_with(".hnmod")
         || lower.ends_with(".jar")
         || lower.ends_with(".hshader")
     {
@@ -838,8 +837,7 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
                 .and_then(|s| s.to_str())
                 .is_some_and(|s| s == "horizon-mods" || s == "horizon-native-mods");
             if in_mods
-                && (lower_name.ends_with(".hnmod")
-                    || lower_name.ends_with(".hmod")
+                && (lower_name.ends_with(".hmod")
                     || lower_name.ends_with(".hpack")
                     || lower_name.ends_with(".jar"))
             {
@@ -894,7 +892,7 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
                         on.save(profile_root);
                         imported(
                             format!(
-                                "Auto-compiled & enabled '{}' ({}.hnmod) — ready in game!",
+                                "Auto-compiled & enabled '{}' ({}.hmod) — ready in game!",
                                 compiled.title, compiled.id
                             ),
                             Kind::Mods,
@@ -910,7 +908,7 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
                     on.save(profile_root);
                     imported(
                         format!(
-                            "Auto-compiled & enabled '{}' -> {}.hnmod + .hmod ({}) — ready in game!",
+                            "Auto-compiled & enabled '{}' -> {}.hmod ({}) — ready in game!",
                             transpiled.title,
                             transpiled.id,
                             transpiled.features.join(", ")
@@ -1084,7 +1082,7 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
                     on.disabled.remove(&compiled.id);
                     on.enabled.insert(compiled.id.clone());
                     transpiled_msg = Some(format!(
-                        "Auto-compiled & enabled '{}' ({}.hnmod) — ready in game!",
+                        "Auto-compiled & enabled '{}' ({}.hmod) — ready in game!",
                         compiled.title, compiled.id
                     ));
                 } else if ext == "jar"
@@ -1093,7 +1091,7 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
                     on.disabled.remove(&transpiled.id);
                     on.enabled.insert(transpiled.id.clone());
                     transpiled_msg = Some(format!(
-                        "Auto-compiled & enabled '{}' -> {}.hnmod + .hmod ({}) — ready in game!",
+                        "Auto-compiled & enabled '{}' -> {}.hmod ({}) — ready in game!",
                         transpiled.title,
                         transpiled.id,
                         transpiled.features.join(", ")
@@ -1186,20 +1184,19 @@ pub fn resolve(choice: Choice) {
             && let Some(profile_root) = c.target.parent().and_then(|p| p.parent())
             && let Some(fname) = c.target.file_name().and_then(|s| s.to_str())
         {
-            if fname.ends_with(".hnmod") {
+            if false {
                 let native_dir = profile_root.join("horizon-native-mods");
                 let _ = std::fs::create_dir_all(&native_dir);
                 let _ = std::fs::copy(&c.target, native_dir.join(fname));
             }
             let mod_id = fname
-                .strip_suffix(".hnmod")
-                .or_else(|| fname.strip_suffix(".hmod"))
+                .strip_suffix(".hmod")
                 .or_else(|| fname.strip_suffix(".jar"))
                 .unwrap_or(fname);
             let mut on = horizon_client::mod_list::ModList::load(profile_root);
             on.disabled.remove(mod_id);
             on.enabled.insert(mod_id.to_owned());
-            if fname.ends_with(".hnmod") {
+            if false {
                 let _ = horizon_client::jar_transpiler::compile_hnmod_bundle_realtime(&c.target, profile_root);
             } else if fname.ends_with(".jar")
                 && let Ok(transpiled) = horizon_client::jar_transpiler::transpile_jar_to_horizon_mods(&c.target, profile_root)

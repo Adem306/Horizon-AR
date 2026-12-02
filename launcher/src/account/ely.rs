@@ -8,20 +8,36 @@ pub(super) const REFUSED: &str =
     "Ely.by sign-in was refused. Check your credentials or sign in again.";
 
 fn exchange(endpoint: &str, body: Value) -> Result<Value, String> {
-    let (status, value) = send(
-        request_to("POST", endpoint),
-        Some(Body::Json(body)),
-        "Ely.by",
-    )?;
-    match status {
-        200 => Ok(value),
-        401 if value["errorMessage"] == "Account protected with two factor auth." => {
-            Err("Enter your Ely.by two-factor code and try again.".into())
+    let mut last_err = String::from("Ely.by is unavailable. Try again later.");
+    for attempt in 0..3u32 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(300 * (1u64 << attempt)));
         }
-        400 | 401 | 403 => Err(REFUSED.into()),
-        429 => Err("Ely.by is receiving too many requests. Try again later.".into()),
-        _ => Err("Ely.by is unavailable. Try again later.".into()),
+        match send(
+            request_to("POST", endpoint),
+            Some(Body::Json(body.clone())),
+            "Ely.by",
+        ) {
+            Ok((200, value)) => return Ok(value),
+            Ok((401, value))
+                if value["errorMessage"] == "Account protected with two factor auth." =>
+            {
+                return Err("Enter your Ely.by two-factor code and try again.".into());
+            }
+            Ok((400 | 401 | 403, _)) => return Err(REFUSED.into()),
+            Ok((429, _)) => {
+                return Err("Ely.by is receiving too many requests. Try again later.".into());
+            }
+            Ok((500..=599, _)) => {
+                last_err = "Ely.by is temporarily unavailable. Try again later.".into();
+            }
+            Ok(_) => return Err("Ely.by is unavailable. Try again later.".into()),
+            Err(err) => {
+                last_err = err;
+            }
+        }
     }
+    Err(last_err)
 }
 
 fn decode(value: &Value, client: &str) -> Result<(Account, Secrets), String> {

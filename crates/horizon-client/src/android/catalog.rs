@@ -15,7 +15,7 @@ use std::{
 
 pub fn source_only_mod(project: &Project) -> bool {
     project.source == browser::SourceId::Horizon
-        && project.loaders.iter().any(|loader| loader == "hnmod")
+        && project.loaders.iter().any(|loader| loader == "horizon")
 }
 
 /// Temporary dev registration published as Minecraft Nintendo Switch by PrismarineJS.
@@ -885,7 +885,7 @@ impl Catalog {
                 let valid = horizon_client::content_files::plain_name(&name)
                     && (kind.accepts(&name)
                         || (kind == horizon_client::content_files::Kind::Mods
-                            && (lower.ends_with(".jar") || lower.ends_with(".hnmod"))));
+                            && lower.ends_with(".jar")));
                 if !valid {
                     continue;
                 }
@@ -898,7 +898,6 @@ impl Catalog {
                     }
                     horizon_client::content_files::Kind::Mods => name
                         .strip_suffix(".hmod")
-                        .or_else(|| name.strip_suffix(".hnmod"))
                         .or_else(|| name.strip_suffix(".jar"))
                         .is_some_and(|id| on.enabled.contains(id) && !on.disabled.contains(id)),
                 };
@@ -910,15 +909,13 @@ impl Catalog {
                 };
                 let ext_tag = if name.ends_with(".hmod") {
                     "Horizon Mod (.hmod)"
-                } else if name.ends_with(".hnmod") {
-                    "Horizon Native Mod (.hnmod)"
                 } else if name.ends_with(".jar") {
                     let stem = name.strip_suffix(".jar").unwrap_or(&name);
                     let cid = horizon_client::jar_transpiler::sanitize_mod_id(stem);
-                    if !game.join("horizon-native-mods").join(format!("{cid}.hnmod")).is_file() {
+                    if !game.join("horizon-mods").join(format!("{cid}.hmod")).is_file() {
                         let _ = horizon_client::jar_transpiler::transpile_jar_to_horizon_mods(&entry.path(), &game);
                     }
-                    "Java Mod (.jar -> .hnmod)"
+                    "Java Mod (.jar -> .hmod)"
                 } else if name.ends_with(".hshader") {
                     "Horizon Shader (.hshader)"
                 } else if kind == horizon_client::content_files::Kind::Shaders {
@@ -929,7 +926,6 @@ impl Catalog {
                 let subtitle = format!("{ext_tag}  •  {}  •  {name}", format_file_size(size_bytes));
                 let clean_title = name
                     .strip_suffix(".hmod")
-                    .or_else(|| name.strip_suffix(".hnmod"))
                     .or_else(|| name.strip_suffix(".jar"))
                     .or_else(|| name.strip_suffix(".hshader"))
                     .or_else(|| name.strip_suffix(".zip"))
@@ -946,7 +942,7 @@ impl Catalog {
                 });
             }
         }
-        // Include ported Modrinth folder mods and native .hnmod packages from Installed.
+        // Include ported Modrinth folder mods and .hmod packages from Installed.
         for e in &installed.entries {
             if e.kind != Kind::Mod || !game.join(&e.file).exists() {
                 continue;
@@ -966,7 +962,7 @@ impl Catalog {
             let mod_id = file_name
                 .strip_prefix("horizon-native-mods/")
                 .unwrap_or(&file_name)
-                .strip_suffix(".hnmod")
+                .strip_suffix(".hmod")
                 .or_else(|| file_name.strip_suffix(".hmod"))
                 .or_else(|| file_name.strip_suffix(".jar"))
                 .unwrap_or(&file_name);
@@ -988,7 +984,7 @@ impl Catalog {
                 subtitle,
             });
         }
-        // Also scan horizon-native-mods/ for any .hnmod or .hmod files on disk.
+        // Also scan horizon-native-mods/ for any .hmod files on disk.
         let native_dir = game.join("horizon-native-mods");
         if std::fs::symlink_metadata(&native_dir).is_ok_and(|m| !m.file_type().is_symlink()) {
             for entry in std::fs::read_dir(&native_dir)
@@ -1001,8 +997,7 @@ impl Catalog {
                 }
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if !horizon_client::content_files::plain_name(&name)
-                    || (!name.ends_with(".hnmod")
-                        && !name.ends_with(".hmod")
+                    || (!name.ends_with(".hmod")
                         && !name.ends_with(".jar"))
                 {
                     continue;
@@ -1016,11 +1011,10 @@ impl Catalog {
                     continue;
                 }
                 let mod_id = name
-                    .strip_suffix(".hnmod")
                     .or_else(|| name.strip_suffix(".hmod"))
                     .or_else(|| name.strip_suffix(".jar"))
                     .unwrap_or(&name);
-                let is_on = if name.ends_with(".hnmod") {
+                let is_on = if name.ends_with(".hmod") {
                     if !on.enabled.contains(mod_id) && !on.disabled.contains(mod_id) {
                         horizon_client::jar_transpiler::enable_mod_in_profile(&game, mod_id);
                     }
@@ -1040,7 +1034,7 @@ impl Catalog {
                     size_bytes,
                     badge: "MOD",
                     subtitle: format!(
-                        "Horizon Native Mod (.hnmod)  •  {}  •  {name}",
+                        "Horizon Mod (.hmod)  •  {}  •  {name}",
                         format_file_size(size_bytes)
                     ),
                 });
@@ -1063,7 +1057,7 @@ impl Catalog {
                 }
             }
         }
-        // Deduplicate Kind::Mods entries by canonical mod ID so a mod with both .hmod and .hnmod
+        // Deduplicate Kind::Mods entries by canonical mod ID
         // appears as a single unified card in Installed -> Content Library.
         let mut seen_mod_ids: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
         let mut deduped: Vec<LocalItem> = Vec::with_capacity(self.local.len());
@@ -1077,14 +1071,13 @@ impl Catalog {
                     .or_else(|| item.file.strip_prefix("horizon-mods/"))
                     .unwrap_or(&item.file);
                 let raw_id = raw_id
-                    .strip_suffix(".hnmod")
                     .or_else(|| raw_id.strip_suffix(".hmod"))
                     .or_else(|| raw_id.strip_suffix(".jar"))
                     .unwrap_or(raw_id);
                 let canon_id = horizon_client::jar_transpiler::sanitize_mod_id(raw_id);
                 let has_hnmod = game
                     .join("horizon-native-mods")
-                    .join(format!("{canon_id}.hnmod"))
+                    .join(format!("{canon_id}.hmod"))
                     .is_file();
                 let has_hmod = game
                     .join("horizon-mods")
@@ -1092,7 +1085,7 @@ impl Catalog {
                     .is_file();
                 if has_hnmod && has_hmod {
                     item.subtitle = format!(
-                        "Horizon Native Mod (.hnmod + .hmod)  •  {}  •  {canon_id}.hnmod",
+                        "Horizon Mod (.hmod)  •  {}  •  {canon_id}.hmod",
                         format_file_size(item.size_bytes)
                     );
                 }
@@ -1120,7 +1113,7 @@ impl Catalog {
                 .or_else(|| item.file.strip_prefix("builtin:"))
                 .unwrap_or(&item.file);
             let raw_id = raw_id
-                .strip_suffix(".hnmod")
+                .strip_suffix(".hmod")
                 .or_else(|| raw_id.strip_suffix(".hmod"))
                 .or_else(|| raw_id.strip_suffix(".jar"))
                 .or_else(|| raw_id.strip_suffix(".hshader"))
@@ -1132,7 +1125,7 @@ impl Catalog {
             }
             let candidates = [
                 game.join("horizon-mods").join(format!("{canon_id}.hmod")),
-                game.join("horizon-native-mods").join(format!("{canon_id}.hnmod")),
+                game.join("horizon-native-mods").join(format!("{canon_id}.hmod")),
                 game.join(item.kind.folder()).join(&item.file),
                 game.join(&item.file),
             ];
@@ -1437,7 +1430,7 @@ impl Catalog {
                             || item.file == format!("{}.jar", project.slug)
                             || item.file == format!("horizon-mods/{}", project.id)
                             || item.file == format!("horizon-mods/{}", project.slug)
-                            || item.file == format!("horizon-native-mods/{}.hnmod", project.id))
+                            || item.file == format!("horizon-mods/{}.hmod", project.id))
                 }))
             || (project.kind == Kind::Shader
                 && self.local.iter().any(|item| {
@@ -1643,7 +1636,7 @@ impl Catalog {
                 .or_else(|| item.file.strip_prefix("builtin:"))
                 .unwrap_or(&item.file);
             let raw_id = raw_id
-                .strip_suffix(".hnmod")
+                .strip_suffix(".hmod")
                 .or_else(|| raw_id.strip_suffix(".hmod"))
                 .or_else(|| raw_id.strip_suffix(".jar"))
                 .or_else(|| raw_id.strip_suffix(".hshader"))
@@ -2087,7 +2080,7 @@ impl Catalog {
                             license: "MIT".into(),
                             kind: Kind::Mod,
                             game_versions: vec![browser::GAME.into()],
-                            loaders: vec!["horizon".into(), "hnmod".into()],
+                            loaders: vec!["horizon".into()],
                         });
                     }
                 }
@@ -2216,7 +2209,7 @@ impl Catalog {
                         let mut compiled_any = false;
                         for e in &entries {
                             let p = game.join(&e.file);
-                            if (e.file.ends_with(".hnmod") || e.file.ends_with(".hmod")) && p.is_file() {
+                            if e.file.ends_with(".hmod") && p.is_file() {
                                 if horizon_client::jar_transpiler::compile_hnmod_bundle_realtime(&p, &game).is_ok() {
                                     compiled_any = true;
                                 }
@@ -2230,7 +2223,7 @@ impl Catalog {
                         entries.len()
                     }
                     Err(_) => {
-                        report(&format!("Installing {} (.hnmod)...", project.title), 0.55);
+                        report(&format!("Installing {} (.hmod)...", project.title), 0.55);
                         let info = horizon_client::jar_transpiler::install_builtin_horizon_mod(&project.id, &game)?;
                         let mut list = Installed::load(&game);
                         list.entries.retain(|e| !(e.source == project.source && e.project == project.id));
@@ -2242,7 +2235,7 @@ impl Catalog {
                             kind: Kind::Mod,
                             version: info.version.clone(),
                             number: info.version,
-                            file: format!("horizon-native-mods/{}.hnmod", info.id),
+                            file: format!("horizon-mods/{}.hmod", info.id),
                             checksum: String::new(),
                             page: project.page.clone(),
                             dependency: false,
@@ -2308,7 +2301,6 @@ impl Catalog {
                     .unwrap_or(&item.file);
                 let raw_id = raw_id
                     .strip_suffix(".hmod")
-                    .or_else(|| raw_id.strip_suffix(".hnmod"))
                     .or_else(|| raw_id.strip_suffix(".jar"))
                     .unwrap_or(raw_id);
                 let base_id = raw_id
@@ -2386,13 +2378,10 @@ impl Catalog {
                     .unwrap_or(&item.file);
                 let id = id
                     .strip_suffix(".hmod")
-                    .or_else(|| id.strip_suffix(".hnmod"))
                     .or_else(|| id.strip_suffix(".jar"))
                     .unwrap_or(id);
                 for companion in [
-                    game.join("horizon-native-mods").join(format!("{id}.hnmod")),
                     game.join("horizon-mods").join(format!("{id}.hmod")),
-                    game.join("horizon-mods").join(format!("{id}.hnmod")),
                     game.join("horizon-mods").join(format!("{id}.jar")),
                 ] {
                     if companion.is_file() {
@@ -2401,7 +2390,6 @@ impl Catalog {
                 }
                 installed.entries.retain(|e| {
                     e.slug != id
-                        && e.file != format!("horizon-native-mods/{id}.hnmod")
                         && e.file != format!("horizon-mods/{id}.hmod")
                         && e.file != format!("horizon-mods/{id}.jar")
                 });
@@ -2451,14 +2439,11 @@ impl Catalog {
                 if let Some(id) = item
                     .file
                     .strip_suffix(".hmod")
-                    .or_else(|| item.file.strip_suffix(".hnmod"))
                     .or_else(|| item.file.strip_suffix(".jar"))
                 {
                     for companion in [
-                        game.join("horizon-native-mods").join(format!("{id}.hnmod")),
-                        game.join("horizon-mods").join(format!("{id}.hmod")),
-                        game.join("horizon-mods").join(format!("{id}.hnmod")),
-                        game.join("horizon-mods").join(format!("{id}.jar")),
+                            game.join("horizon-mods").join(format!("{id}.hmod")),
+                            game.join("horizon-mods").join(format!("{id}.jar")),
                     ] {
                         if companion.is_file() {
                             let _ = std::fs::remove_file(&companion);
@@ -2466,8 +2451,7 @@ impl Catalog {
                     }
                     installed.entries.retain(|e| {
                         e.slug != id
-                            && e.file != format!("horizon-native-mods/{id}.hnmod")
-                            && e.file != format!("horizon-mods/{id}.hmod")
+                                && e.file != format!("horizon-mods/{id}.hmod")
                             && e.file != format!("horizon-mods/{id}.jar")
                     });
                     let _ = installed.save(&game);
@@ -2638,7 +2622,7 @@ impl Catalog {
                         }
                     }
                     logs.push(format!(
-                        "Generated {} (.hnmod) + {} (.hmod) and enabled in profile.",
+                        "Generated {} (.hmod) + {} (.hmod) and enabled in profile.",
                         info.id, info.id
                     ));
                     return Ok(Reply::PortDone(
@@ -2702,13 +2686,12 @@ impl Catalog {
             .or_else(|| item.file.strip_prefix("builtin:"))
             .unwrap_or(&item.file);
         let raw_id = raw_id
-            .strip_suffix(".hnmod")
-            .or_else(|| raw_id.strip_suffix(".hmod"))
+            .strip_suffix(".hmod")
             .or_else(|| raw_id.strip_suffix(".jar"))
             .unwrap_or(raw_id);
         let canon_id = horizon_client::jar_transpiler::sanitize_mod_id(raw_id);
 
-        // Check if we already have a cached check.json from horizon-port-pack or a .jar/.hnmod to inspect
+        // Check if we already have a cached check.json from horizon-port-pack or a .jar/.hmod to inspect
         let check_path = game
             .join("mod-browser")
             .join("port-pack")
@@ -2751,7 +2734,7 @@ impl Catalog {
                 format!("Inspected '{}' ({}) — Verdict: {}", res.name, res.mod_id, res.verdict.label()),
                 format!("Summary: {}", res.summary),
                 if res.ports.is_empty() {
-                    "Native Hook Bundle (.hnmod) active in profile.".into()
+                    "Horizon Mod (.hmod) active in profile.".into()
                 } else {
                     format!("Carried over: {}", res.ports.join(", "))
                 },
@@ -2799,7 +2782,7 @@ impl Catalog {
                 format!("Active hooks & features: {}", res.mapped_hooks.join(", ")),
             ];
             self.last_port_result = Some(res);
-            self.status = format!("Compiled & verified '{}' ({canon_id}.hnmod).", item.title);
+            self.status = format!("Compiled & verified '{}' ({canon_id}.hmod).", item.title);
             self.refresh(home);
         }
     }
@@ -2997,7 +2980,7 @@ fn install_modrinth_jar_fallback(
 
 /// Automatically detects `.jar` (or `.mrpack`) files from Modrinth, resolves required Modrinth
 /// dependencies, and runs the full native `horizon-port-pack` pipeline (`check`, `carry`, `classes`,
-/// `events`) + real-time `.hnmod` compiler on Android.
+/// `events`) + real-time `.hmod` compiler on Android.
 pub fn install_modrinth_jar_with_port_pack(
     source: &dyn Source,
     project: &Project,
@@ -3083,15 +3066,15 @@ pub fn install_modrinth_jar_with_port_pack(
 
     progress(
         &format!(
-            "horizon-port-pack: Porting {} (.jar -> .hmod + .hnmod)...",
+            "horizon-port-pack: Porting {} (.jar -> .hmod)...",
             project.title
         ),
         0.72,
     );
     let mut final_id = horizon_client::jar_transpiler::sanitize_mod_id(&slug);
-    let mut relative_final = format!("horizon-native-mods/{final_id}.hnmod");
+    let mut relative_final = format!("horizon-mods/{final_id}.hmod");
     let mut port_result: Option<horizon_port_pack::android_port::AndroidPortResult> = None;
-    let mut verdict_str = "Ported by horizon-port-pack (.hmod + .hnmod)".to_owned();
+    let mut verdict_str = "Ported by horizon-port-pack (.hmod)".to_owned();
     let mut skipped_vec = Vec::new();
     let mut namespaces_vec = vec![final_id.clone()];
 
@@ -3103,7 +3086,7 @@ pub fn install_modrinth_jar_with_port_pack(
         )
     {
         final_id = transpiled.id.clone();
-        relative_final = format!("horizon-native-mods/{final_id}.hnmod");
+        relative_final = format!("horizon-mods/{final_id}.hmod");
         if let Some(pp) = transpiled.port_pack {
             verdict_str = format!("horizon-port-pack: {} ({})", pp.verdict.label(), pp.summary);
             skipped_vec = pp.skipped.clone();

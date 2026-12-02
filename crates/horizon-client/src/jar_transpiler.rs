@@ -1,14 +1,14 @@
-//! Direct In-Launcher Java `.jar` (Fabric / Quilt / NeoForge / Forge) -> `.hnmod` + `.hmod`
-//! Real-Time Auto-Compiler & Native `.hnmod` Bundle Compiler.
+//! Direct In-Launcher Java `.jar` (Fabric / Quilt / NeoForge / Forge) -> `.hmod` + `.hmod`
+//! Real-Time Auto-Compiler & Native `.hmod` Bundle Compiler.
 //!
-//! When a player installs any mod from Modrinth / Horizon or imports a `.jar` / `.hnmod` file:
+//! When a player installs any mod from Modrinth / Horizon or imports a `.jar` / `.hmod` file:
 //! 1. The launcher immediately compiles/transpiles it in real time (zero manual steps, no
 //!    external build server or "Try again" dialog required).
-//! 2. Reads official Horizon `.hnmod` bundles (`horizon-native.json`, `mixins/<id>/horizon-mixin.toml`,
+//! 2. Reads official Horizon `.hmod` bundles (`horizon-native.json`, `mixins/<id>/horizon-mixin.toml`,
 //!    `mixins/<id>/*.rs`, `api/src/*.rs`, and the generated `mixins/<id>/data/horizon/runtime.rs`)
 //!    as well as Java `.jar` archives, extracting real mod metadata, settings definitions,
 //!    keybinds, commands, and hook targets.
-//! 3. Generates `<profile>/horizon-native-mods/<id>.hnmod` with `horizon-native.json`, preserved
+//! 3. Generates `<profile>/horizon-native-mods/<id>.hmod` with `horizon-native.json`, preserved
 //!    `mixins/`, and the compiled metadata at `mixins/<id>/data/horizon/compiled.json` (used by the
 //!    in-process runtime engine in `game/android_bundled.rs` so the mod works immediately).
 //! 4. Generates `<profile>/horizon-mods/<id>.hmod` when the mod adds items, blocks, recipes, or
@@ -177,7 +177,7 @@ fn extract_printable_strings(bytes: &[u8]) -> Vec<String> {
     res
 }
 
-/// Canonical display title and description for well-known Horizon `.hnmod` mods.
+/// Canonical display title and description for well-known Horizon `.hmod` mods.
 pub fn canonical_horizon_mod_meta(mod_id: &str) -> Option<(&'static str, &'static str)> {
     match mod_id {
         "wrench" => Some((
@@ -725,11 +725,11 @@ pub fn parse_rust_mod_metadata(rust_src: &str, mod_id: &str) -> (Option<String>,
     (title, description, custom_buttons)
 }
 
-/// Real-time compiler for `.hnmod` archives: validates or upgrades any `.hnmod` file,
+/// Real-time compiler for `.hmod` archives: validates or upgrades any `.hmod` file,
 /// parses `mixins/<id>/*.rs`, `mixins/<id>/horizon-mixin.toml`, and `mixins/<id>/data/horizon/runtime.rs`,
 /// embeds `mixins/<id>/data/horizon/compiled.json` with parsed metadata & hook capabilities so the
 /// in-process runtime engine executes it immediately without external server compilation,
-/// installs it into `<profile_dir>/horizon-native-mods/<id>.hnmod`, removes duplicates in
+/// installs it into `<profile_dir>/horizon-native-mods/<id>.hmod`, removes duplicates in
 /// `<profile_dir>/horizon-mods/`, and enables it in `horizon-mods.txt`.
 pub fn compile_hnmod_bundle_realtime(
     hnmod_source: &Path,
@@ -738,7 +738,7 @@ pub fn compile_hnmod_bundle_realtime(
     let raw_bytes = fs::read(hnmod_source)
         .map_err(|e| format!("Could not read {}: {e}", hnmod_source.display()))?;
     let mut zip = ZipArchive::new(Cursor::new(&raw_bytes))
-        .map_err(|e| format!("Invalid .hnmod zip archive {}: {e}", hnmod_source.display()))?;
+        .map_err(|e| format!("Invalid .hmod zip archive {}: {e}", hnmod_source.display()))?;
 
     let raw_stem = hnmod_source
         .file_stem()
@@ -893,7 +893,7 @@ pub fn compile_hnmod_bundle_realtime(
     let native_mods_dir = profile_dir.join("horizon-native-mods");
     fs::create_dir_all(&native_mods_dir)
         .map_err(|e| format!("create horizon-native-mods/: {e}"))?;
-    let hnmod_path = native_mods_dir.join(format!("{mod_id}.hnmod"));
+    let hnmod_path = native_mods_dir.join(format!("{mod_id}.hmod"));
 
     {
         let file =
@@ -978,8 +978,8 @@ pub fn compile_hnmod_bundle_realtime(
         }
     }
 
-    // Remove duplicate .hnmod inside horizon-mods/ so Content Library does not show duplicate rows
-    let dup_in_mods = profile_dir.join("horizon-mods").join(format!("{mod_id}.hnmod"));
+    // Remove duplicate .hmod inside horizon-mods/ so Content Library does not show duplicate rows
+    let dup_in_mods = profile_dir.join("horizon-mods").join(format!("{mod_id}.hmod"));
     if dup_in_mods != hnmod_path && dup_in_mods.is_file() {
         let _ = fs::remove_file(&dup_in_mods);
     }
@@ -1002,7 +1002,7 @@ pub fn compile_hnmod_bundle_realtime(
 }
 
 /// Inspects and auto-compiles a Java `.jar` file in real time into both:
-/// - `<profile_dir>/horizon-native-mods/<id>.hnmod` (with `mixins/<id>/data/horizon/compiled.json`)
+/// - `<profile_dir>/horizon-native-mods/<id>.hmod` (with `mixins/<id>/data/horizon/compiled.json`)
 /// - `<profile_dir>/horizon-mods/<id>.hmod` (with valid `horizon-mod.toml`, `data/<id>/horizon/`, and `mixins/<id>/`)
 /// and enables the mod in `horizon-mods.txt`.
 pub fn transpile_jar_to_horizon_mods(
@@ -1014,8 +1014,8 @@ pub fn transpile_jar_to_horizon_mods(
 
 /// Runs the full native `horizon-port-pack` pipeline (`check::check`, `carry::carry`, `classes::census`,
 /// `events::report`) on `jar_path` and synthesizes both the carried-over `.hmod` content package
-/// (`<profile_dir>/horizon-mods/<id>/` + `<id>.hmod`) and the real-time `.hnmod` native hook bundle
-/// (`<profile_dir>/horizon-native-mods/<id>.hnmod`).
+/// (`<profile_dir>/horizon-mods/<id>/` + `<id>.hmod`) and the real-time `.hmod` native hook bundle
+/// (`<profile_dir>/horizon-native-mods/<id>.hmod`).
 pub fn transpile_jar_to_horizon_mods_with_progress(
     jar_path: &Path,
     profile_dir: &Path,
@@ -1365,8 +1365,8 @@ pub fn transpile_jar_to_horizon_mods_with_progress(
         port_pack_res.as_ref().map(|pp| pp.carry_dir.as_path()),
     )?;
 
-    // 4. Build <profile_dir>/horizon-native-mods/<mod_id>.hnmod (Native Hook + In-Process Runtime Bundle)
-    let hnmod_path = native_mods_dir.join(format!("{mod_id}.hnmod"));
+    // 4. Build <profile_dir>/horizon-native-mods/<mod_id>.hmod (Native Hook + In-Process Runtime Bundle)
+    let hnmod_path = native_mods_dir.join(format!("{mod_id}.hmod"));
     build_hnmod_from_jar(
         &hnmod_path,
         &mod_id,
@@ -1380,9 +1380,9 @@ pub fn transpile_jar_to_horizon_mods_with_progress(
         &custom_commands,
     )?;
 
-    // Remove any duplicate .hnmod or source .jar inside horizon-mods/ so Installed -> Content Library
-    // shows a single unified mod card instead of 3 duplicates (.jar + .hmod + .hnmod).
-    let dup_hnmod_in_mods = mods_dir.join(format!("{mod_id}.hnmod"));
+    // Remove any duplicate .hmod or source .jar inside horizon-mods/ so Installed -> Content Library
+    // shows a single unified mod card instead of 3 duplicates (.jar + .hmod + .hmod).
+    let dup_hnmod_in_mods = mods_dir.join(format!("{mod_id}.hmod"));
     if dup_hnmod_in_mods != hnmod_path && dup_hnmod_in_mods.is_file() {
         let _ = fs::remove_file(&dup_hnmod_in_mods);
     }
@@ -2239,7 +2239,7 @@ fn generate_hnmod_rust_source(
         .unwrap_or_else(|| mod_id.to_owned());
 
     format!(
-        r#"//! Auto-compiled by Horizon In-Launcher Java .jar -> .hnmod Compiler
+        r#"//! Auto-compiled by Horizon In-Launcher Java .jar -> .hmod Compiler
 //! Mod ID: `{mod_id}` ({safe_title})
 //! Extracted Items: {item_count}, Blocks: {block_count}
 
@@ -2347,7 +2347,7 @@ fn mod_command(game: &mut Game<'_>, command: &str, ran: &mut bool) {{
 }
 
 
-/// Complete catalog of 24 official Horizon Native Mods (`.hnmod`) available in `Mods > Horizon`
+/// Complete catalog of 24 official Horizon Native Mods (`.hmod`) available in `Mods > Horizon`
 /// alongside the 4 `ANDROID_BUNDLED` mods (28 total = 3 pages of 10).
 pub const HORIZON_CATALOG_MODS: [(&str, &str, &str, u64); 24] = [
     (
@@ -2746,7 +2746,7 @@ pub fn install_hpack_modpack(hpack_path: &Path, profile_dir: &Path) -> Result<us
     Ok(installed_count.max(1))
 }
 
-/// Synthesizes and installs a built-in Horizon `.hnmod` package into `<profile_dir>/horizon-native-mods/<id>.hnmod`
+/// Synthesizes and installs a built-in Horizon `.hmod` package into `<profile_dir>/horizon-native-mods/<id>.hmod`
 /// and enables it in `horizon-mods.txt`.
 pub fn install_builtin_horizon_mod(
     raw_id: &str,
@@ -2810,7 +2810,7 @@ pub fn install_builtin_horizon_mod(
     let native_mods_dir = profile_dir.join("horizon-native-mods");
     fs::create_dir_all(&native_mods_dir)
         .map_err(|e| format!("create horizon-native-mods/: {e}"))?;
-    let hnmod_path = native_mods_dir.join(format!("{mod_id}.hnmod"));
+    let hnmod_path = native_mods_dir.join(format!("{mod_id}.hmod"));
 
     {
         let file =
@@ -2877,7 +2877,7 @@ pub fn install_builtin_horizon_mod(
     })
 }
 
-/// Collects all enabled `.hnmod` and unified `.hmod` native bundles in `profile_dir`,
+/// Collects all enabled `.hmod` and unified `.hmod` native bundles in `profile_dir`,
 /// validates each via `horizon_mods::index::native::Bundle::read`, constructs the
 /// multi-mod binary payload (`[u32 BE len][zip bytes]...`) for `/v1/build`, and writes
 /// `<profile_dir>/native/compiled-local/build.json` (used by `NativeMods.java` & `native_builds.rs`).
@@ -2922,7 +2922,7 @@ pub fn build_native_mods_payload(profile_dir: &Path) -> Result<(Vec<u8>, serde_j
 
     if mod_ids.is_empty() {
         let info = install_builtin_horizon_mod("wrench", profile_dir)?;
-        let bytes = fs::read(&info.hnmod_path).map_err(|e| e.to_string())?;
+        let bytes = fs::read(&info.hmod_path).map_err(|e| e.to_string())?;
         body.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
         body.extend_from_slice(&bytes);
         mod_ids.push(info.id);
@@ -2998,12 +2998,12 @@ mod tests {
         assert_eq!(info.id, "appleskin");
         assert_eq!(info.title, "AppleSkin");
         assert_eq!(info.version, "3.0.6");
-        assert!(info.hnmod_path.exists());
+        assert!(info.hmod_path.exists());
         assert!(info.hmod_path.exists());
         assert!(info.features.iter().any(|f| f == "appleskin_hud"));
 
-        // Verify horizon_mods::index::native::Bundle::read accepts the generated .hnmod
-        let bundle = horizon_mods::index::native::Bundle::read(&info.hnmod_path).unwrap();
+        // Verify horizon_mods::index::native::Bundle::read accepts the generated .hmod
+        let bundle = horizon_mods::index::native::Bundle::read(&info.hmod_path).unwrap();
         assert_eq!(bundle.manifest.id, "appleskin");
 
         // Verify horizon_mods::Package::read and Content::read accept the generated .hmod

@@ -164,7 +164,7 @@ fn row(home: &Path, id: &str) -> io::Result<Value> {
     } else {
         match doc.path.extension().and_then(|s| s.to_str()) {
             Some("jsonl") => "application/x-ndjson",
-            Some("zip" | "hmod" | "hnmod" | "jar" | "hshader") => "application/zip",
+            Some("zip" | "hmod" | "jar" | "hshader") => "application/zip",
             Some("png") => "image/png",
             Some("json") => "application/json",
             Some("txt" | "wgsl" | "glsl" | "fsh" | "vsh" | "toml") => "text/plain",
@@ -316,7 +316,7 @@ pub fn call(home: &Path, op: &str, id: &str, arg: &str) -> io::Result<Value> {
                 let p = profile(home);
                 let folder = if op == "mkdir" {
                     "worlds"
-                } else if arg.ends_with(".hmod") || arg.ends_with(".hnmod") || arg.ends_with(".jar") {
+                } else if arg.ends_with(".hmod") || arg.ends_with(".jar") {
                     "mods"
                 } else if arg.ends_with(".hshader") {
                     "shaders"
@@ -726,7 +726,7 @@ pub fn resolve_fm_path(home: &Path, profile_root: &Path, rel: &str) -> Result<Pa
     Ok(path)
 }
 
-/// Synchronizes installed native mods (`horizon-native-mods/*.hnmod`) and enabled built-in
+/// Synchronizes installed Horizon mods (`horizon-mods/*.hmod`) and enabled built-in
 /// Horizon mods (`ANDROID_BUNDLED` / `horizon-mods.txt`) into `horizon-mods/` so the Mods
 /// folder in the File Manager always reflects every installed and active mod.
 pub fn sync_mods_folder(profile_root: &Path) {
@@ -736,7 +736,7 @@ pub fn sync_mods_folder(profile_root: &Path) {
         return;
     }
 
-    // 1. Auto-compile any raw .jar or standalone .hnmod files in horizon-mods/ and horizon-native-mods/
+    // 1. Auto-compile any raw .jar files in horizon-mods/ and horizon-native-mods/
     let native_dir = profile_root.join("horizon-native-mods");
     let _ = fs::create_dir_all(&native_dir);
     if let Ok(rd) = fs::read_dir(&mods_dir) {
@@ -751,8 +751,6 @@ pub fn sync_mods_folder(profile_root: &Path) {
             #[cfg(target_os = "android")]
             if _lower.ends_with(".jar") {
                 let _ = horizon_client::jar_transpiler::transpile_jar_to_horizon_mods(&path, profile_root);
-            } else if _lower.ends_with(".hnmod") {
-                let _ = horizon_client::jar_transpiler::compile_hnmod_bundle_realtime(&path, profile_root);
             }
         }
     }
@@ -803,7 +801,6 @@ pub fn sync_mods_folder(profile_root: &Path) {
             continue;
         }
         let has_file = mods_dir.join(format!("{mod_id}.hmod")).exists()
-            || mods_dir.join(format!("{mod_id}.hnmod")).exists()
             || mods_dir.join(format!("{mod_id}.jar")).exists()
             || mods_dir.join(format!("{mod_id}.mod.json")).exists()
             || mods_dir.join(mod_id).exists();
@@ -856,7 +853,6 @@ pub fn classify_entry_kind(path: &Path, is_dir: bool) -> String {
         .as_deref()
     {
         Some("hmod") => "Horizon Mod (.hmod)".into(),
-        Some("hnmod") => "Native Mod (.hnmod)".into(),
         Some("jar") => "Java Mod (.jar)".into(),
         Some("hshader") => "Horizon Shader (.hshader)".into(),
         Some("zip") => "Archive / Pack (.zip)".into(),
@@ -1115,7 +1111,6 @@ pub fn fm_delete(
             }
             let mod_id = mod_file
                 .strip_suffix(".mod.json")
-                .or_else(|| mod_file.strip_suffix(".hnmod"))
                 .or_else(|| mod_file.strip_suffix(".hmod"))
                 .or_else(|| mod_file.strip_suffix(".jar"))
                 .unwrap_or(mod_file);

@@ -1,6 +1,6 @@
-//! Bundled official Android native mods + Live In-Process `.hnmod` & `.jar` Runtime Engine.
+//! Bundled official Android native mods + Live In-Process `.hmod` & `.jar` Runtime Engine.
 //!
-//! All installed `.hnmod` and transpiled Modrinth/Java `.jar` mods are automatically compiled
+//! All installed `.hmod` and transpiled Modrinth/Java `.jar` mods are automatically compiled
 //! in the Horizon Launcher and executed live in-process here — with zero manual build steps,
 //! zero "Try again" dialogs, and full support for authentic per-mod Settings, HUD overlays,
 //! tooltips, Wrench block rotation & machine dismantling, Veinminer BFS ore harvesting with
@@ -493,7 +493,7 @@ fn ensure_dynamic_mods_loaded(game: &Game<'_>, force: bool) {
         }
     }
 
-    // Collect all .hnmod bundles across horizon-native-mods/ and horizon-mods/
+    // Collect all .hmod bundles across horizon-mods/
     let mut hnmod_paths = Vec::new();
     for root in &roots {
         for sub in [
@@ -507,7 +507,7 @@ fn ensure_dynamic_mods_loaded(game: &Game<'_>, force: bool) {
             };
             for entry in rd.flatten() {
                 let p = entry.path();
-                if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("hnmod") || e.eq_ignore_ascii_case("hmod")) {
+                if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("hmod")) {
                     hnmod_paths.push((root.clone(), p));
                 }
             }
@@ -1640,7 +1640,7 @@ pub(super) fn native_command(game: &mut Game<'_>, command: &str, ran: &mut bool)
                 .map(|m| m.title.clone())
                 .collect();
             if active.is_empty() {
-                chat_out = Some("§d[Horizon Native Mods]§r No custom .hnmod bundles active.".into());
+                chat_out = Some("§d[Horizon Mods]§r No custom .hmod bundles active.".into());
             } else {
                 chat_out = Some(format!(
                     "§d[Horizon Native Mods]§r {} active: §a{}",

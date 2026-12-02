@@ -159,16 +159,11 @@ struct Fonts {
 impl Fonts {
     fn load() -> Self {
         let f = |b: &'static [u8]| FontRef::try_from_slice(b).expect("bundled font");
-        let _fallback_bricolage = (
-            f(horizon_theme::fonts::BRICOLAGE_REGULAR),
-            f(horizon_theme::fonts::BRICOLAGE_MEDIUM),
-            f(horizon_theme::fonts::BRICOLAGE_SEMIBOLD),
-        );
         Self {
             faces: [
-                f(horizon_theme::fonts::GOOGLE_SANS_REGULAR),
-                f(horizon_theme::fonts::GOOGLE_SANS_MEDIUM),
-                f(horizon_theme::fonts::GOOGLE_SANS_SEMIBOLD),
+                f(horizon_theme::fonts::PIXEL_MEDIUM),
+                f(horizon_theme::fonts::PIXEL_SEMIBOLD),
+                f(horizon_theme::fonts::PIXEL_BOLD),
                 f(horizon_theme::fonts::GEIST_MONO),
             ],
         }
@@ -4239,6 +4234,12 @@ pub fn custom_background_loaded() -> bool {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .is_some()
+}
+
+/// Releases launcher-only cached background frames before entering gameplay to
+/// minimize RAM footprint on low-memory Android devices (e.g. 4 GB Helio G85).
+pub fn release_launcher_caches() {
+    set_custom_background(None);
 }
 
 pub fn active_theme() -> ResolvedTheme {

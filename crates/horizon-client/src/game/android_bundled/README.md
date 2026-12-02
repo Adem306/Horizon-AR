@@ -7,7 +7,7 @@ into existing game hook points. It is not a native-mod loader or compiler.
 The runtime and adapter sources come from the corresponding upstream mod.
 Helper files are renamed and expose `run` for static calls. Original
 `horizon-mixin.toml` files are retained for reference, not used for building:
-this directory is not a directly installable `.hnmod` bundle.
+this directory is not a directly installable `.hmod` bundle.
 
 Android changes reset profile-scoped state on launcher transitions, retain the
 Android debug text scale and preserve the code-of-conduct screen. Update the
