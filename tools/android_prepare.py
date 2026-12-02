@@ -63,22 +63,24 @@ def download_game(version, directory):
     # and client/server jar hashes are checked against the engine pins below.
     versions = directory / 'versions' / version
     manifest_path = versions / f'{version}.json'
-    lab.download(entry['url'], manifest_path, entry['sha1'])
-    # Seed the engine-pinned manifest so horizon-prepare always has an accepted version file
-    # even when upstream Mojang metadata is republished.
+    # Prefer the engine-pinned manifest so downloaded libraries and asset indexes always match
+    # what horizon-prepare expects, even when Mojang republishes version JSONs with patched LWJGL versions.
     pinned_manifest = pins.get('manifest_sha1')
     if pinned_manifest:
+        pinned_url = f"https://piston-meta.mojang.com/v1/packages/{pinned_manifest}/{version}.json"
+        try:
+            lab.download(pinned_url, manifest_path, pinned_manifest)
+        except Exception:
+            lab.download(entry['url'], manifest_path, entry['sha1'])
         destination = ROOT / '.local/minecraft' / version / 'manifest.json'
         if not destination.is_file():
             try:
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                lab.download(
-                    f"https://piston-meta.mojang.com/v1/packages/{pinned_manifest}/{version}.json",
-                    destination,
-                    pinned_manifest,
-                )
+                lab.download(pinned_url, destination, pinned_manifest)
             except Exception:
                 pass
+    else:
+        lab.download(entry['url'], manifest_path, entry['sha1'])
     manifest = json.loads(manifest_path.read_text())
     files = []
     for side in ['client', 'server']:
